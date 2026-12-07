@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "lo": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/mcpb/index.js"
+      ],
+      "env": {
+        "LO_UNO_PORT": "2002"
+      }
+    }
+  }
+}

@@ -2,8 +2,8 @@
   "mcpServers": {
     "libreoffice": {
       "type": "stdio",
-      "command": "C:/Program Files/LibreOffice/program/python.exe",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/libreoffice_mcp.py"],
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcpb/index.js"],
       "env": {
         "LO_UNO_PORT": "2002"
       }

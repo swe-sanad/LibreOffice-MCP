@@ -1,13 +1,26 @@
 {
   "name": "libreoffice-connector",
   "displayName": "LibreOffice Connector",
-  "version": "0.7.0",
-  "description": "Drive LibreOffice from Claude: 61 MCP tools for Calc/Writer data, formatting, charts, embedded Basic macros, shapes, window screenshots and a raw UNO escape hatch. Auto-launches LibreOffice — no socket setup needed.",
+  "version": "0.11.0",
+  "description": "Drive LibreOffice Calc, Writer, Impress, and Draw with 222 local MCP tools for data, styling, charts, macros, and screenshots. Auto-launches LibreOffice.",
   "author": {
     "name": "Sanad Arousi",
-    "url": "https://github.com/swe-sanad/LibreOffice-Claude-Connector"
+    "url": "https://github.com/swe-sanad"
   },
   "homepage": "https://github.com/swe-sanad/LibreOffice-Claude-Connector",
+  "repository": "https://github.com/swe-sanad/LibreOffice-Claude-Connector",
   "license": "MIT",
-  "keywords": ["libreoffice", "calc", "writer", "spreadsheet", "mcp", "uno", "office"]
+  "keywords": [
+    "libreoffice",
+    "calc",
+    "writer",
+    "impress",
+    "draw",
+    "spreadsheet",
+    "document",
+    "presentation",
+    "office",
+    "mcp",
+    "uno"
+  ]
 }

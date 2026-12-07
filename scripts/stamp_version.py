@@ -6,9 +6,12 @@ MCP server, the .mcpb bundle, and the .oxt extension all report the same number:
     python scripts/stamp_version.py 0.10.0
 
 Rewrites in place (preserving formatting):
-  * mcp/libreoffice_mcp.py   SERVER_VERSION = "..."
-  * mcpb/manifest.json       top-level "version": "..."
-  * ext/description.xml      <version value="..."/>
+  * mcp/libreoffice_mcp.py             SERVER_VERSION = "..."
+  * mcpb/manifest.json                 top-level "version": "..."
+  * ext/description.xml                <version value="..."/>
+  * .antigravity-plugin/plugin.json    "version": "..."
+  * .claude-plugin/plugin.json         "version": "..."
+  * .claude-plugin/marketplace.json    "version": "..."
 
 Idempotent; prints what changed. The release CI runs this with the git tag
 version so the built artifacts always match the tag; run it yourself before
@@ -48,6 +51,15 @@ def main(version):
     _sub("ext/description.xml",
          r'(<version\s+value=)"[^"]*"',
          r'\g<1>"%s"' % version, "<version> element")
+    _sub(".antigravity-plugin/plugin.json",
+         r'("version"\s*:\s*)"[^"]*"',
+         r'\g<1>"%s"' % version, '"version" key')
+    _sub(".claude-plugin/plugin.json",
+         r'("version"\s*:\s*)"[^"]*"',
+         r'\g<1>"%s"' % version, '"version" key')
+    _sub(".claude-plugin/marketplace.json",
+         r'("version"\s*:\s*)"[^"]*"',
+         r'\g<1>"%s"' % version, '"version" key')
 
 
 if __name__ == "__main__":
