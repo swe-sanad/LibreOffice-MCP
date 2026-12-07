@@ -1,6 +1,6 @@
 # MCP tool reference
 
-All **222 tools** of the `libreoffice` MCP server (v0.10.2), generated from the
+All **222 tools** of the `libreoffice` MCP server (v0.11.0), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
 **222** are advertised by default; the rest are reachable by name through

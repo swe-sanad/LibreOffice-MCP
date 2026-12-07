@@ -5,15 +5,18 @@
     "url": "https://github.com/swe-sanad"
   },
   "metadata": {
-    "description": "Marketplace for the LibreOffice ↔ Claude Connector",
-    "version": "0.6.0"
+    "description": "Marketplace for the LibreOffice Connector plugin (222 MCP tools + workflow skills)",
+    "version": "0.11.0"
   },
   "plugins": [
     {
       "name": "libreoffice-connector",
       "source": "./",
-      "description": "Drive LibreOffice from Claude: 61 MCP tools for Calc/Writer data, formatting, charts, embedded Basic macros, shapes, window screenshots and a raw UNO escape hatch. Auto-launches LibreOffice — no socket setup needed.",
-      "author": { "name": "Sanad Arousi" },
+      "description": "Drive LibreOffice Calc, Writer, Impress, and Draw with 222 local MCP tools for data, styling, charts, macros, and screenshots. Auto-launches LibreOffice.",
+      "author": {
+        "name": "Sanad Arousi",
+        "url": "https://github.com/swe-sanad"
+      },
       "homepage": "https://github.com/swe-sanad/LibreOffice-Claude-Connector",
       "category": "productivity"
     }
