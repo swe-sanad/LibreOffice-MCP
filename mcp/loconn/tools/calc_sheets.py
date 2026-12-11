@@ -228,6 +228,13 @@ def tool_calc_page_setup(args):
         if args.get(key) is not None:
             setattr(ps, prop, _mm100(args[key]))
             changed.append(key)
+
+    if args.get("header_on") is not None:
+        ps.HeaderIsOn = bool(args["header_on"])
+        changed.append("header_on")
+    if args.get("footer_on") is not None:
+        ps.FooterIsOn = bool(args["footer_on"])
+        changed.append("footer_on")
     for key, prop in (("scale", "PageScale"), ("fit_pages_x", "ScaleToPagesX"),
                       ("fit_pages_y", "ScaleToPagesY")):
         if args.get(key) is not None:
@@ -330,6 +337,13 @@ def tool_calc_set_print_setup(args):
         if args.get(key) is not None:
             setattr(ps, prop, _mm100(args[key]))
             changed.append(key)
+
+    if args.get("header_on") is not None:
+        ps.HeaderIsOn = bool(args["header_on"])
+        changed.append("header_on")
+    if args.get("footer_on") is not None:
+        ps.FooterIsOn = bool(args["footer_on"])
+        changed.append("footer_on")
 
     out["page_style"] = sheet.PageStyle
     out["changed"] = changed
@@ -528,6 +542,7 @@ TOOL_DEFS = [
                              "margin_top": _NUM, "margin_bottom": _NUM,
                              "margin_left": _NUM, "margin_right": _NUM,
                              "scale": dict(_INT, description="direct percentage scale, e.g. 100"),
+                             "header_on": _BOOL, "footer_on": _BOOL,
                              "title_rows": _STR, "title_columns": _STR})},
     {"name": "calc_group_outline",
      "description": "Row/column outline: action group/ungroup/show/hide over a range (axis rows|columns), or clear the whole outline.",

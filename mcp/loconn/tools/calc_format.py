@@ -55,6 +55,31 @@ def _number_format_key(doc, preset, locale_tag=None, decimals=None):
         return key
 
 
+def _apply_writing_mode_and_padding(rng, args, applied):
+    """Apply optional writing_mode and cell border padding to a Calc range."""
+    if args.get("writing_mode") is not None:
+        wm_map = {"ltr": 0, "rtl": 1, "page": 4}
+        wm_key = str(args["writing_mode"]).lower()
+        if wm_key not in wm_map:
+            raise RuntimeError("writing_mode must be one of %s"
+                               % sorted(wm_map))
+        rng.WritingMode = wm_map[wm_key]
+        applied.append("writing_mode")
+    if ("padding_mm" in args or "padding_v_mm" in args
+            or "padding_h_mm" in args):
+        pad_v = args.get("padding_v_mm", args.get("padding_mm"))
+        pad_h = args.get("padding_h_mm", args.get("padding_mm"))
+        if pad_v is not None:
+            v_100mm = int(round(float(pad_v) * 100))
+            rng.TopBorderDistance = v_100mm
+            rng.BottomBorderDistance = v_100mm
+        if pad_h is not None:
+            h_100mm = int(round(float(pad_h) * 100))
+            rng.LeftBorderDistance = h_100mm
+            rng.RightBorderDistance = h_100mm
+        applied.append("padding")
+
+
 def tool_calc_format_range(args):
     doc = _require_calc()
     sheet = _resolve_sheet(doc, args.get("sheet"))
@@ -113,27 +138,7 @@ def tool_calc_format_range(args):
         rng.HoriJustify = _uno_enum("com.sun.star.table.CellHoriJustify",
                                     _H_ALIGN[key])
         applied.append("horizontal_align")
-    if args.get("writing_mode") is not None:
-        wm_map = {"ltr": 0, "rtl": 1, "page": 4}
-        wm_key = str(args["writing_mode"]).lower()
-        if wm_key not in wm_map:
-            raise RuntimeError("writing_mode must be one of %s"
-                               % sorted(wm_map))
-        rng.WritingMode = wm_map[wm_key]
-        applied.append("writing_mode")
-    if ("padding_mm" in args or "padding_v_mm" in args
-            or "padding_h_mm" in args):
-        pad_v = args.get("padding_v_mm", args.get("padding_mm"))
-        pad_h = args.get("padding_h_mm", args.get("padding_mm"))
-        if pad_v is not None:
-            v_100mm = int(round(float(pad_v) * 100))
-            rng.TopBorderDistance = v_100mm
-            rng.BottomBorderDistance = v_100mm
-        if pad_h is not None:
-            h_100mm = int(round(float(pad_h) * 100))
-            rng.LeftBorderDistance = h_100mm
-            rng.RightBorderDistance = h_100mm
-        applied.append("padding")
+    _apply_writing_mode_and_padding(rng, args, applied)
     if "number_format" in args:
         formats = doc.getNumberFormats()
         locale = _uno_struct("com.sun.star.lang.Locale")
@@ -412,6 +417,7 @@ def tool_calc_format_cells_advanced(args):
     if args.get("wrap") is not None:
         rng.IsTextWrapped = bool(args["wrap"])
         changed.append("wrap")
+    _apply_writing_mode_and_padding(rng, args, changed)
     return {"range": args["range"], "changed": changed}
 
 
@@ -701,11 +707,15 @@ TOOL_DEFS = [
                              "locked": _BOOL, "formula_hidden": _BOOL,
                              "hidden": _BOOL, "print_hidden": _BOOL}, ["range"])},
     {"name": "calc_format_cells_advanced",
-     "description": "Advanced cell presentation: vertical_align (standard/top/center/bottom), rotation (degrees), indent (mm), shrink_to_fit, wrap.",
+     "description": "Advanced cell presentation: vertical_align (standard/top/center/bottom), rotation (degrees), indent (mm), shrink_to_fit, wrap, writing_mode (rtl/ltr/page), and cell padding (padding_mm / padding_v_mm / padding_h_mm).",
      "inputSchema": _schema({"range": _RANGE, "sheet": _SHEET,
                              "vertical_align": dict(_STR, enum=["standard", "top", "center", "bottom"]),
                              "rotation": _NUM, "indent": _NUM,
-                             "shrink_to_fit": _BOOL, "wrap": _BOOL}, ["range"])},
+                             "shrink_to_fit": _BOOL, "wrap": _BOOL,
+                             "writing_mode": dict(_STR, enum=["rtl", "ltr", "page"], description="text/paragraph direction: 'rtl' (RL_TB), 'ltr' (LR_TB), or 'page'"),
+                             "padding_mm": dict(_NUM, description="uniform cell border padding in mm (sets Top/Bottom/Left/RightBorderDistance)"),
+                             "padding_v_mm": dict(_NUM, description="vertical cell border padding in mm (overrides padding_mm for top/bottom)"),
+                             "padding_h_mm": dict(_NUM, description="horizontal cell border padding in mm (overrides padding_mm for left/right)")}, ["range"])},
     {"name": "calc_get_cell_format",
      "description": "Read a cell's number-format code, font, size, weight, colors (hex), horizontal alignment, and applied cell style.",
      "inputSchema": _schema({"cell": dict(_STR, description="e.g. 'B2'"), "sheet": _SHEET}, ["cell"])},

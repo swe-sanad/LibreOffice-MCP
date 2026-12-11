@@ -1,6 +1,6 @@
 # MCP tool reference
 
-All **222 tools** of the `libreoffice` MCP server (v0.11.0), generated from the
+All **222 tools** of the `libreoffice` MCP server (v0.11.1), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
 **222** are advertised by default; the rest are reachable by name through
@@ -77,7 +77,7 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `calc_set_validation` | ✅ | Cell validity for a range: 'list' shows a dropdown (blocking wrong entries unless blocking=false), 'hint' shows an on-select help message, 'clear' removes validation. List and hint can combine. |
 | `calc_delete_comment` | ✅ | Delete the cell comment/annotation on a cell (companion to calc_add_comment / calc_get_comments). |
 | `calc_cell_protection` | ✅ | Set locked/formula-hidden/hidden/print-hidden protection attributes on a range. Only takes effect once the sheet is protected (protect_document). |
-| `calc_format_cells_advanced` | ✅ | Advanced cell presentation: vertical_align (standard/top/center/bottom), rotation (degrees), indent (mm), shrink_to_fit, wrap. |
+| `calc_format_cells_advanced` | ✅ | Advanced cell presentation: vertical_align (standard/top/center/bottom), rotation (degrees), indent (mm), shrink_to_fit, wrap, writing_mode (rtl/ltr/page), and cell padding (padding_mm / padding_v_mm / padding_h_mm). |
 | `calc_get_cell_format` | ✅ | Read a cell's number-format code, font, size, weight, colors (hex), horizontal alignment, and applied cell style. |
 | `calc_get_conditional_formats` | ✅ | Read back the conditional formats on a sheet: their ranges and per-condition Formula1/Formula2/StyleName. |
 | `calc_get_validation` | ✅ | Read back the data-validation rule on a range (type, formulas, input/error messages, dropdown flag). |

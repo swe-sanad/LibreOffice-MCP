@@ -8,7 +8,7 @@ Everything needed to submit **LibreOffice Connector** via the official [Antigrav
 | --- | --- |
 | Plugin name (`name`) | `libreoffice-connector` |
 | Display name (`displayName`) | `LibreOffice Connector` |
-| Version | `0.11.0` |
+| Version | `0.11.1` |
 | Short description | Drive LibreOffice Calc, Writer, Impress, and Draw with 222 local MCP tools for data, styling, charts, macros, and screenshots. Auto-launches LibreOffice. |
 | Repository URL | `https://github.com/swe-sanad/LibreOffice-Claude-Connector` |
 | Homepage URL | `https://github.com/swe-sanad/LibreOffice-Claude-Connector` |

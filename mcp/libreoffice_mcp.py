@@ -24,7 +24,7 @@ from loconn import tools as _tools           # noqa: E402,F401 - self-registerin
 globals().update({"tool_" + _n: _f for _n, _f in TOOLS.items()})
 
 SERVER_NAME = "libreoffice"
-SERVER_VERSION = "0.11.0"
+SERVER_VERSION = "0.11.1"
 DEFAULT_PROTOCOL = "2024-11-05"
 
 # TOOLS, TOOL_DEFS, _BASIC_TOOLS, _NO_UNDO, _full_tier, _advertised_tools all
@@ -155,7 +155,12 @@ def handle(message):
         if prompt is None:
             return _error(mid, -32602, "Unknown prompt: %s" % wanted)
         body = prompt["text"]
-        for key, value in (params.get("arguments") or {}).items():
+        provided = dict(params.get("arguments") or {})
+        for arg in prompt.get("arguments") or ():
+            key = arg["name"]
+            if not str(provided.get(key) or "").strip():
+                provided[key] = "(unspecified)"
+        for key, value in provided.items():
             body = body.replace("{%s}" % key, str(value))
         return _result(mid, {
             "description": prompt["description"],
