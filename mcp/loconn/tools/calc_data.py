@@ -590,6 +590,56 @@ def tool_calc_clean_data(args):
 # data-science / symbolic-math / OCR / audio layer.
 # --------------------------------------------------------------------------- #
 
+def _col_letters_to_index(letters):
+    idx = 0
+    for ch in letters.upper():
+        if not ("A" <= ch <= "Z"):
+            return None
+        idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return idx - 1
+
+
+def _resolve_text_columns(specs, header_row, start_col, width):
+    """Resolve `text_columns` entries (0-based index, sheet column letter,
+    or header name from row 0) into a set of 0-based CSV column indices."""
+    if not specs:
+        return set()
+    headers = [str(h).strip() for h in (header_row or ())]
+    out = set()
+    for item in specs:
+        if isinstance(item, int) and not isinstance(item, bool):
+            if item < 0 or item >= width:
+                raise RuntimeError(
+                    "text_columns index %d out of range (0..%d)." % (item, width - 1)
+                )
+            out.add(item)
+            continue
+        if isinstance(item, str):
+            s = item.strip()
+            if s in headers:
+                out.update(i for i, h in enumerate(headers) if h == s)
+                continue
+            if s.isdigit():
+                idx = int(s)
+                if idx < 0 or idx >= width:
+                    raise RuntimeError(
+                        "text_columns index %d out of range (0..%d)." % (idx, width - 1)
+                    )
+                out.add(idx)
+                continue
+            if s.isalpha():
+                col_abs = _col_letters_to_index(s)
+                rel = col_abs - start_col if col_abs is not None else -1
+                if 0 <= rel < width:
+                    out.add(rel)
+                    continue
+        raise RuntimeError(
+            "Invalid text_columns entry %r: use a 0-based index, sheet column "
+            "letter, or header name from row 0." % (item,)
+        )
+    return out
+
+
 def tool_calc_import_csv(args):
     """Import a CSV/TSV file INTO the open sheet — unlike open_document, which
     opens the file as its own separate spreadsheet."""
@@ -621,26 +671,41 @@ def tool_calc_import_csv(args):
         rows = rows[:limit]
     width = max(len(r) for r in rows)
 
+    origin = sheet.getCellRangeByName(args.get("start_cell") or "A1")
+    addr = origin.getRangeAddress()
+    text_cols = _resolve_text_columns(
+        args.get("text_columns"), rows[0], addr.StartColumn, width
+    )
+
     # Values, never formulas. A CSV field starting with "=" is the classic CSV
     # injection vector, so this writes through setDataArray (which stores a
     # string as text) rather than setFormulaArray (which would evaluate it).
+    # Leading-"+" strings (e.g. E.164 phones like +218911960666) and columns in
+    # text_columns are preserved as text instead of being coerced to float.
     grid = []
     for row in rows:
         padded = list(row) + [""] * (width - len(row))
-        grid.append(tuple(float(v.strip()) if _looks_numeric(v.strip()) else v
-                          for v in padded))
+        out_row = []
+        for c, v in enumerate(padded):
+            s = v.strip()
+            if c in text_cols or s.startswith("+") or not _looks_numeric(s):
+                out_row.append(v)
+            else:
+                out_row.append(float(s))
+        grid.append(tuple(out_row))
 
-    origin = sheet.getCellRangeByName(args.get("start_cell") or "A1")
-    addr = origin.getRangeAddress()
     target = sheet.getCellRangeByPosition(
         addr.StartColumn, addr.StartRow,
         addr.StartColumn + width - 1, addr.StartRow + len(rows) - 1)
     target.setDataArray(tuple(grid))
 
-    return {"imported": os.path.abspath(path), "sheet": sheet.getName(),
-            "range": _addr_to_a1(target.getRangeAddress()),
-            "rows": len(rows), "columns": width, "delimiter": delimiter,
-            "truncated": truncated}
+    out = {"imported": os.path.abspath(path), "sheet": sheet.getName(),
+           "range": _addr_to_a1(target.getRangeAddress()),
+           "rows": len(rows), "columns": width, "delimiter": delimiter,
+           "truncated": truncated}
+    if text_cols:
+        out["text_columns"] = sorted(text_cols)
+    return out
 
 
 def tool_calc_find(args):
@@ -824,13 +889,15 @@ TOOL_DEFS = [
                              "drop_empty_rows": dict(_BOOL, description="default true")})},
     # --- everyday tools borrowed from the sibling projects ---
     {"name": "calc_import_csv",
-     "description": "Import a CSV/TSV file INTO the open spreadsheet at a target cell — unlike open_document, which opens the file as its own separate document. Delimiter is auto-detected. Fields are written as text or numbers, never as formulas, so a field starting with '=' cannot execute.",
+     "description": "Import a CSV/TSV file INTO the open spreadsheet at a target cell — unlike open_document, which opens the file as its own separate document. Delimiter is auto-detected. Fields are written as text or numbers, never as formulas, so a field starting with '=' cannot execute. Leading-'+' strings (e.g. E.164 phones) are preserved as text automatically; pass text_columns to keep entire columns (e.g. leading-zero IDs/local phones) as text.",
      "inputSchema": _schema({"path": dict(_STR, description="path to the .csv/.tsv file"),
                              "sheet": _SHEET,
                              "start_cell": dict(_STR, description="top-left target cell (default A1)"),
                              "delimiter": dict(_STR, description="force a delimiter; omit to auto-detect , ; tab |"),
                              "encoding": dict(_STR, description="file encoding (default utf-8, BOM tolerated)"),
-                             "max_rows": dict(_INT, description="import at most this many rows (0 = all)")},
+                             "max_rows": dict(_INT, description="import at most this many rows (0 = all)"),
+                             "text_columns": {"type": "array",
+                                              "description": "columns to force as text without numeric coercion (0-based index, sheet column letter, or row-0 header name)"}},
                             ["path"])},
 ]
 

@@ -71,12 +71,12 @@ def _apply_writing_mode_and_padding(rng, args, applied):
         pad_h = args.get("padding_h_mm", args.get("padding_mm"))
         if pad_v is not None:
             v_100mm = int(round(float(pad_v) * 100))
-            rng.TopBorderDistance = v_100mm
-            rng.BottomBorderDistance = v_100mm
+            rng.ParaTopMargin = v_100mm
+            rng.ParaBottomMargin = v_100mm
         if pad_h is not None:
             h_100mm = int(round(float(pad_h) * 100))
-            rng.LeftBorderDistance = h_100mm
-            rng.RightBorderDistance = h_100mm
+            rng.ParaLeftMargin = h_100mm
+            rng.ParaRightMargin = h_100mm
         applied.append("padding")
 
 
@@ -648,7 +648,7 @@ TOOL_DEFS = [
                              "wrap_text": _BOOL,
                              "horizontal_align": dict(_STR, enum=["left", "center", "right", "justify", "default"]),
                              "writing_mode": dict(_STR, enum=["rtl", "ltr", "page"], description="text/paragraph direction: 'rtl' (RL_TB), 'ltr' (LR_TB), or 'page'"),
-                             "padding_mm": dict(_NUM, description="uniform cell border padding in mm (sets Top/Bottom/Left/RightBorderDistance)"),
+                             "padding_mm": dict(_NUM, description="uniform cell padding in mm (sets ParaTop/Bottom/Left/RightMargin)"),
                              "padding_v_mm": dict(_NUM, description="vertical cell border padding in mm (overrides padding_mm for top/bottom)"),
                              "padding_h_mm": dict(_NUM, description="horizontal cell border padding in mm (overrides padding_mm for left/right)"),
                              "number_format": dict(_STR, description="raw LibreOffice number format code, e.g. '#,##0.00'"),
@@ -713,7 +713,7 @@ TOOL_DEFS = [
                              "rotation": _NUM, "indent": _NUM,
                              "shrink_to_fit": _BOOL, "wrap": _BOOL,
                              "writing_mode": dict(_STR, enum=["rtl", "ltr", "page"], description="text/paragraph direction: 'rtl' (RL_TB), 'ltr' (LR_TB), or 'page'"),
-                             "padding_mm": dict(_NUM, description="uniform cell border padding in mm (sets Top/Bottom/Left/RightBorderDistance)"),
+                             "padding_mm": dict(_NUM, description="uniform cell padding in mm (sets ParaTop/Bottom/Left/RightMargin)"),
                              "padding_v_mm": dict(_NUM, description="vertical cell border padding in mm (overrides padding_mm for top/bottom)"),
                              "padding_h_mm": dict(_NUM, description="horizontal cell border padding in mm (overrides padding_mm for left/right)")}, ["range"])},
     {"name": "calc_get_cell_format",

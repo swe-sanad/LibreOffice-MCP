@@ -1,6 +1,6 @@
 # MCP tool reference
 
-All **222 tools** of the `libreoffice` MCP server (v0.12.0), generated from the
+All **222 tools** of the `libreoffice` MCP server (v0.12.1), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
 All **222** registered tools are advertised by default (`LO_TOOLS`). `dispatch` with `tool='list'` / `tool='describe'` provides a compact grouped catalog and side-effect-free schema lookup. A ✅ marks a tool in the default advertised tier.
@@ -63,7 +63,7 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `read_spreadsheet` | ✅ | Read every sheet's used range at once: {sheet_name: 2-D values} — a whole workbook in one call instead of one calc_read_range per sheet. |
 | `calc_overview` | ✅ | Map the workbook cheaply before reading it: per sheet the used range, its row/column count, a few sample rows and whether row 1 looks like headers. Output stays small on a huge file — prefer this over read_spreadsheet to get your bearings. |
 | `calc_clean_data` | ✅ | Tidy a pasted or imported range: trim stray whitespace, turn numeric-looking text into real numbers, and drop fully empty rows. Formula cells are never rewritten. Defaults to the sheet's used range. NOTE: LibreOffice does not record bulk range writes for undo, so Ctrl+Z restores the deleted rows but not the trimmed values — say what will change before running it on data the user cannot re-import. |
-| `calc_import_csv` | ✅ | Import a CSV/TSV file INTO the open spreadsheet at a target cell — unlike open_document, which opens the file as its own separate document. Delimiter is auto-detected. Fields are written as text or numbers, never as formulas, so a field starting with '=' cannot execute. |
+| `calc_import_csv` | ✅ | Import a CSV/TSV file INTO the open spreadsheet at a target cell — unlike open_document, which opens the file as its own separate document. Delimiter is auto-detected. Fields are written as text or numbers, never as formulas, so a field starting with '=' cannot execute. Leading-'+' strings (e.g. E.164 phones) are preserved as text automatically; pass text_columns to keep entire columns (e.g. leading-zero IDs/local phones) as text. |
 
 ## Calc — format
 

@@ -70,3 +70,112 @@ def test_schemas_expose_new_parameters():
     ps_props = _tool_schema(calc_sheets, "calc_page_setup")
     assert "header_on" in ps_props
     assert "footer_on" in ps_props
+
+
+import os  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+from loconn.tools import calc_data  # noqa: E402
+
+
+class CalcPaddingAndCsvTest(unittest.TestCase):
+    def test_padding_uses_calc_para_margins_not_border_distance(self):
+        class _FakeRange:
+            def __init__(self):
+                self.ParaTopMargin = None
+                self.ParaBottomMargin = None
+                self.ParaLeftMargin = None
+                self.ParaRightMargin = None
+
+            def __setattr__(self, name, value):
+                if "BorderDistance" in name:
+                    raise AttributeError(name)
+                super().__setattr__(name, value)
+
+        rng = _FakeRange()
+        applied = []
+        calc_format._apply_writing_mode_and_padding(
+            rng, {"padding_mm": 2.0, "padding_h_mm": 3.5}, applied
+        )
+        self.assertEqual(rng.ParaTopMargin, 200)
+        self.assertEqual(rng.ParaBottomMargin, 200)
+        self.assertEqual(rng.ParaLeftMargin, 350)
+        self.assertEqual(rng.ParaRightMargin, 350)
+        self.assertIn("padding", applied)
+
+    def test_import_csv_preserves_leading_plus_and_text_columns(self):
+        class _FakeAddr:
+            def __init__(self, sc=0, sr=0, ec=0, er=0):
+                self.StartColumn = sc
+                self.StartRow = sr
+                self.EndColumn = ec
+                self.EndRow = er
+
+        class _FakeTarget:
+            def __init__(self, sc, sr, ec, er):
+                self.addr = _FakeAddr(sc, sr, ec, er)
+                self.written = None
+
+            def getRangeAddress(self):
+                return self.addr
+
+            def setDataArray(self, data):
+                self.written = data
+
+        class _FakeSheet:
+            def __init__(self):
+                self.target = None
+
+            def getName(self):
+                return "Sheet1"
+
+            def getCellRangeByName(self, a1):
+                # Simulate B2 origin when start_cell='B2'
+                sc = 1 if a1 == "B2" else 0
+                sr = 1 if a1 == "B2" else 0
+                return _FakeTarget(sc, sr, sc, sr)
+
+            def getCellRangeByPosition(self, sc, sr, ec, er):
+                self.target = _FakeTarget(sc, sr, ec, er)
+                return self.target
+
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "contacts.csv")
+            with open(csv_path, "w", encoding="utf-8") as fh:
+                fh.write("Name,Phone,LocalCode,Amount\n")
+                fh.write("Ali,+218911960666,0911960666,42.5\n")
+                fh.write("Sara,+218921234567,00123,-10\n")
+
+            sheet = _FakeSheet()
+            with patch.object(calc_data, "_require_calc", return_value=object()), \
+                 patch.object(calc_data, "_resolve_sheet", return_value=sheet):
+                res = calc_data.tool_calc_import_csv({
+                    "path": csv_path,
+                    "start_cell": "B2",
+                    "text_columns": ["D"],  # Sheet col D -> CSV col 2 (LocalCode)
+                })
+            self.assertEqual(res["text_columns"], [2])
+            self.assertEqual(
+                sheet.target.written,
+                (
+                    ("Name", "Phone", "LocalCode", "Amount"),
+                    ("Ali", "+218911960666", "0911960666", 42.5),
+                    ("Sara", "+218921234567", "00123", -10.0),
+                ),
+            )
+
+            # Also test header-name & 0-based index resolution
+            sheet2 = _FakeSheet()
+            with patch.object(calc_data, "_require_calc", return_value=object()), \
+                 patch.object(calc_data, "_resolve_sheet", return_value=sheet2):
+                res2 = calc_data.tool_calc_import_csv({
+                    "path": csv_path,
+                    "text_columns": ["LocalCode", 3],
+                })
+            self.assertEqual(res2["text_columns"], [2, 3])
+            self.assertEqual(sheet2.target.written[1][3], "42.5")
+
+    def test_import_csv_schema_includes_text_columns(self):
+        props = _tool_schema(calc_data, "calc_import_csv")
+        self.assertIn("text_columns", props)
+        self.assertEqual(props["text_columns"]["type"], "array")

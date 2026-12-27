@@ -3,6 +3,13 @@
 All notable changes to the LibreOffice-Claude-Connector MCP server are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.12.1] — 2026-12-27
+
+### Fixed — `calc_format_range` / `calc_format_cells_advanced` cell padding & `calc_import_csv` E.164 phones
+
+- **`calc_format_range` & `calc_format_cells_advanced` (`mcp/loconn/tools/calc_format.py`):** Replaced Writer-only `Top/Bottom/Left/RightBorderDistance` in `_apply_writing_mode_and_padding()` with Calc's `ParaTopMargin`, `ParaBottomMargin`, `ParaLeftMargin`, and `ParaRightMargin` (in 1/100 mm), resolving `AttributeError: TopBorderDistance` on `ScCellRangeObj`.
+- **`calc_import_csv` (`mcp/loconn/tools/calc_data.py`):** Preserves leading-`+` strings (such as E.164 phone numbers like `+218911960666`) as text by default instead of coercing them to `float`, and added optional `text_columns` (0-based index, sheet column letter, or row-0 header name) to force entire columns (e.g., leading-zero local phones/IDs) to stay text.
+
 ## [0.12.0] — 2026-12-27
 
 ### Added — Form controls: Writer anchoring, RTL/typography, accessibility & tab order
