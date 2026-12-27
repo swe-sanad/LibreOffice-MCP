@@ -172,100 +172,6 @@ def tool_get_current_selection(_args):
     return {"type": "other"}
 
 
-# Everything under Writer's Form menu that instantiates without a database
-# connection. ImageControl and GridControl (Table Control) are deliberately
-# absent: both are data-bound and need a form/data source context.
-_FORM_COMPONENTS = {
-    "button": "com.sun.star.form.component.CommandButton",
-    "imagebutton": "com.sun.star.form.component.ImageButton",
-    "checkbox": "com.sun.star.form.component.CheckBox",
-    "radio": "com.sun.star.form.component.RadioButton",
-    "groupbox": "com.sun.star.form.component.GroupBox",
-    "textfield": "com.sun.star.form.component.TextField",
-    "label": "com.sun.star.form.component.FixedText",
-    "listbox": "com.sun.star.form.component.ListBox",
-    "combobox": "com.sun.star.form.component.ComboBox",
-    "formatted": "com.sun.star.form.component.FormattedField",
-    "date": "com.sun.star.form.component.DateField",
-    "time": "com.sun.star.form.component.TimeField",
-    "numeric": "com.sun.star.form.component.NumericField",
-    "currency": "com.sun.star.form.component.CurrencyField",
-    "pattern": "com.sun.star.form.component.PatternField",
-    "file": "com.sun.star.form.component.FileControl",
-    "scrollbar": "com.sun.star.form.component.ScrollBar",
-    "spinbutton": "com.sun.star.form.component.SpinButton",
-    "navbar": "com.sun.star.form.component.NavigationToolBar",
-}
-
-# kinds that carry a visible caption. NOT imagebutton — it shows a picture and
-# has no Label property at all (setting one raises AttributeError).
-_FORM_LABELLED = ("button", "checkbox", "radio", "groupbox", "label")
-_FORM_LISTED = ("listbox", "combobox")
-
-
-def tool_insert_form_control(args):
-    ub = _bridge()
-    doc = _current_doc()
-    kind = str(args.get("kind", "button")).lower()
-    service = _FORM_COMPONENTS.get(kind)
-    if service is None:
-        raise RuntimeError("kind must be one of %s" % sorted(_FORM_COMPONENTS))
-
-    model = doc.createInstance(service)
-    if kind in _FORM_LABELLED and "label" in args:
-        model.Label = args["label"]
-    if kind == "textfield" and "text" in args:
-        model.DefaultText = args["text"]
-    if kind in _FORM_LISTED and args.get("items"):
-        model.StringItemList = tuple(str(x) for x in args["items"])
-        model.Dropdown = True
-    if kind in ("button", "imagebutton") and args.get("url"):
-        model.ButtonType = _uno_enum("com.sun.star.form.FormButtonType", "URL")
-        model.TargetURL = args["url"]
-    if kind == "imagebutton" and args.get("image"):
-        model.ImageURL = _to_url(args["image"])
-    # numeric-family defaults and bounds; each property is optional on its model
-    for arg, prop in (("value", "DefaultValue"), ("min", "ValueMin"),
-                      ("max", "ValueMax"), ("decimals", "DecimalAccuracy"),
-                      ("format", "EditMask"), ("currency", "CurrencySymbol")):
-        if args.get(arg) is not None:
-            try:
-                setattr(model, prop, args[arg])
-            except Exception:
-                pass          # not every kind carries every one of these
-    if args.get("required") is not None:
-        try:
-            model.Required = bool(args["required"])
-        except Exception:
-            pass
-    if args.get("readonly") is not None:
-        try:
-            model.ReadOnly = bool(args["readonly"])
-        except Exception:
-            pass
-    if args.get("name"):
-        model.Name = args["name"]
-
-    shape = doc.createInstance("com.sun.star.drawing.ControlShape")
-    size = _uno_struct("com.sun.star.awt.Size")
-    size.Width = _mm100(args.get("width_mm", 40))
-    size.Height = _mm100(args.get("height_mm", 10))
-    shape.setSize(size)
-    pos = _uno_struct("com.sun.star.awt.Point")
-    pos.X = _mm100(args.get("x_mm", 10))
-    pos.Y = _mm100(args.get("y_mm", 10))
-    shape.setPosition(pos)
-    shape.setControl(model)
-
-    if ub.is_calc(doc):
-        draw_page = doc.getCurrentController().getActiveSheet().getDrawPage()
-    else:
-        draw_page = doc.getDrawPage()
-    draw_page.add(shape)
-    return {"inserted": kind, "name": model.Name,
-            "label": args.get("label", args.get("text", ""))}
-
-
 def tool_run_macro(args):
     """Invoke a macro in the active document. 'name' is 'Library.Module.Sub'
     (document Basic), 'Module.Sub' (library defaults to Standard), or a full
@@ -635,98 +541,6 @@ def tool_insert_ole_object(args):
     raise RuntimeError("insert_ole_object needs a Calc or Writer document.")
 
 
-def _form_controls(doc):
-    """Yield (form_name, control_model) over every form control in the active
-    document — the Writer draw page, or each Calc sheet's draw page."""
-    ub = _bridge()
-    pages = []
-    if ub.is_calc(doc):
-        sheets = doc.getSheets()
-        for i in range(sheets.getCount()):
-            pages.append(sheets.getByIndex(i).getDrawPage())
-    else:
-        pages.append(doc.getDrawPage())
-    for dp in pages:
-        try:
-            forms = dp.getForms()
-        except Exception:
-            continue
-        for fi in range(forms.getCount()):
-            form = forms.getByIndex(fi)
-            for ci in range(form.getCount()):
-                yield form.Name, form.getByIndex(ci)
-
-
-def _control_info(model):
-    info = {"name": getattr(model, "Name", "")}
-    try:
-        comp = [s for s in model.getSupportedServiceNames() if ".component." in s]
-        info["type"] = comp[0].rsplit(".", 1)[-1] if comp else ""
-    except Exception:
-        info["type"] = ""
-    try:
-        psi = model.getPropertySetInfo()
-        for p in ("Label", "Text", "DefaultText", "State", "Enabled", "ReadOnly"):
-            if psi.hasPropertyByName(p):
-                info[p] = _jsonable(getattr(model, p))
-    except Exception:
-        pass
-    return info
-
-
-def tool_form_control(args):
-    """List form controls (action 'list') or set an existing control's
-    properties by name (action 'set'): label, value, state, enabled, read_only,
-    items. Works on Writer and Calc form controls."""
-    doc = _current_doc()
-    action = str(args.get("action", "list")).lower()
-    if action == "list":
-        out = []
-        for form_name, model in _form_controls(doc):
-            entry = _control_info(model)
-            entry["form"] = form_name
-            out.append(entry)
-        return {"controls": out, "count": len(out)}
-    if action != "set":
-        raise RuntimeError("action must be 'list' or 'set'.")
-    name = args["name"]
-    target = None
-    for _, model in _form_controls(doc):
-        if getattr(model, "Name", None) == name:
-            target = model
-            break
-    if target is None:
-        raise RuntimeError("No form control named %r." % name)
-    psi = target.getPropertySetInfo()
-    applied = []
-
-    def _set(prop, value):
-        if psi.hasPropertyByName(prop):
-            setattr(target, prop, value)
-            applied.append(prop)
-            return True
-        return False
-
-    if "label" in args:
-        _set("Label", str(args["label"]))
-    if "value" in args:
-        if not _set("DefaultText", str(args["value"])):
-            _set("Text", str(args["value"]))
-    if "state" in args:            # checkbox/radio: 0 off, 1 on, 2 tristate
-        _set("DefaultState", int(args["state"]))
-        _set("State", int(args["state"]))
-    if "enabled" in args:
-        _set("Enabled", bool(args["enabled"]))
-    if "read_only" in args:
-        _set("ReadOnly", bool(args["read_only"]))
-    if args.get("items") is not None:
-        _set("StringItemList", tuple(str(x) for x in args["items"]))
-    if not applied:
-        raise RuntimeError("Give at least one of: label, value, state, enabled, "
-                           "read_only, items.")
-    return {"name": name, "applied": applied}
-
-
 def tool_batch(args):
     """Run several tool calls in one round-trip. 'operations' is a list of
     {tool, args}; returns each result/error in order. stop_on_error (default
@@ -774,27 +588,6 @@ TOOL_DEFS = [
     {"name": "get_current_selection",
      "description": "Get the user's current selection: a Calc cell range (with data) or the selected Writer text.",
      "inputSchema": _schema()},
-    # --- form controls (buttons and other UI elements) ---
-    {"name": "insert_form_control",
-     "description": "Insert a form control into the active Calc sheet or Writer document — the whole Form menu. Position and size in mm. For a button, 'url' opens a URL/dispatch command when clicked; listbox/combobox take 'items'; the numeric family (numeric, currency, formatted, date, time) takes value/min/max/decimals. 'required' and 'readonly' apply wherever the control supports them. Export with export_document form_fields=true to turn these into fillable PDF fields. (Image Control and Table Control are database-bound and need a data source, so they are not offered here.)",
-     "inputSchema": _schema({"kind": dict(_STR, enum=sorted(_FORM_COMPONENTS)),
-                             "label": dict(_STR, description="caption (button/checkbox/radio/groupbox/label)"),
-                             "text": dict(_STR, description="default text (textfield)"),
-                             "items": {"type": "array", "items": _STR, "description": "entries (listbox/combobox)"},
-                             "url": dict(_STR, description="button target URL / dispatch command"),
-                             "image": dict(_STR, description="picture file path (imagebutton)"),
-                             "name": dict(_STR, description="control name"),
-                             "value": dict(_NUM, description="default value (numeric family)"),
-                             "min": dict(_NUM, description="minimum (numeric family)"),
-                             "max": dict(_NUM, description="maximum (numeric family)"),
-                             "decimals": dict(_INT, description="decimal places (numeric/currency)"),
-                             "currency": dict(_STR, description="currency symbol"),
-                             "format": dict(_STR, description="edit mask (pattern control)"),
-                             "required": dict(_BOOL, description="must be filled in"),
-                             "readonly": _BOOL,
-                             "x_mm": _NUM, "y_mm": _NUM,
-                             "width_mm": _NUM, "height_mm": _NUM},
-                            ["kind"])},
     {"name": "run_macro",
      "description": "Invoke a macro in the active document and return its result. 'name' is 'Library.Module.Sub' (document Basic), 'Module.Sub' (Standard library), or a full vnd.sun.star.script: URI.",
      "inputSchema": _schema({"name": dict(_STR, description="e.g. 'KahataynForms.Engine.RefreshView'"),
@@ -834,13 +627,6 @@ TOOL_DEFS = [
      "inputSchema": _schema({"object": dict(_STR, enum=["math", "calc", "chart"]),
                              "clsid": dict(_STR, description="explicit component CLSID"),
                              "sheet": _SHEET, "width_mm": _NUM, "height_mm": _NUM})},
-    {"name": "form_control",
-     "description": "Manage existing form controls (Writer or Calc). action 'list' returns each control's form/name/type/props; action 'set' updates a control by 'name': label, value, state (0/1/2), enabled, read_only, items (listbox).",
-     "inputSchema": _schema({"action": dict(_STR, enum=["list", "set"]),
-                             "name": dict(_STR, description="control name (set)"),
-                             "label": _STR, "value": _STR, "state": _INT,
-                             "enabled": _BOOL, "read_only": _BOOL,
-                             "items": {"type": "array", "items": _STR}})},
     {"name": "batch",
      "description": "Run several tool calls in one round-trip. 'operations' is a list of {tool, args}; returns each result/error in order. stop_on_error (default true) halts on the first failure. Cuts latency on long multi-step document builds.",
      "inputSchema": _schema({"operations": {"type": "array",
@@ -865,5 +651,5 @@ TOOL_DEFS = [
 ]
 
 register(globals(), TOOL_DEFS,
-         basic=['dispatch', 'get_current_selection', 'insert_form_control'],
+         basic=['dispatch', 'get_current_selection'],
          read_only=['batch', 'dispatch', 'get_current_selection', 'inspect_ods', 'list_embedded_objects', 'list_macros', 'lo_screenshot'])

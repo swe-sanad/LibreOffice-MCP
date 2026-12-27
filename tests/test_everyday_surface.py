@@ -21,7 +21,7 @@ import libreoffice_mcp as m  # noqa: E402
 from loconn.tools import calc_analysis as _calc_analysis    # noqa: E402
 from loconn.tools import calc_data as _calc_data            # noqa: E402
 from loconn.tools import calc_format as _calc_format        # noqa: E402
-from loconn.tools import shared_automation as _shared_automation  # noqa: E402
+from loconn.tools import shared_forms as _shared_forms  # noqa: E402
 from loconn.tools import shared_properties as _shared_properties  # noqa: E402
 from loconn.tools import writer_format as _writer_format    # noqa: E402
 from loconn.tools import writer_structure as _writer_structure  # noqa: E402
@@ -383,18 +383,18 @@ class MetadataPrintFormsTest(unittest.TestCase):
         # the controls a real fillable form needs, beyond the original five
         for kind in ("radio", "combobox", "date", "time", "numeric", "currency",
                      "pattern", "formatted", "groupbox", "file", "imagebutton"):
-            self.assertIn(kind, _shared_automation._FORM_COMPONENTS)
-        self.assertGreaterEqual(len(_shared_automation._FORM_COMPONENTS), 19)
+            self.assertIn(kind, _shared_forms._FORM_COMPONENTS)
+        self.assertGreaterEqual(len(_shared_forms._FORM_COMPONENTS), 19)
 
     def test_imagebutton_is_not_treated_as_labelled(self):
         # it has no Label property at all — setting one raises AttributeError,
         # which is how this shipped broken the first time
-        self.assertNotIn("imagebutton", _shared_automation._FORM_LABELLED)
+        self.assertNotIn("imagebutton", _shared_forms._FORM_LABELLED)
 
     def test_form_kinds_advertised_match_the_implementation(self):
         by_name = {d["name"]: d for d in m.TOOL_DEFS}
         enum = by_name["insert_form_control"]["inputSchema"]["properties"]["kind"]["enum"]
-        self.assertEqual(sorted(enum), sorted(_shared_automation._FORM_COMPONENTS))
+        self.assertEqual(sorted(enum), sorted(_shared_forms._FORM_COMPONENTS))
 
     def test_print_option_lists_are_per_application(self):
         # offering a Writer switch on a Calc doc just raises at the office

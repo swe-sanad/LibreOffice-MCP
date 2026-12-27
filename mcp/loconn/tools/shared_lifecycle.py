@@ -35,10 +35,12 @@ _FILTERS = {
     ("writer", "pdf"): "writer_pdf_Export",
     ("impress", "native"): "impress8",
     ("impress", "odp"): "impress8",
+    ("impress", "otp"): "impress8_template",
     ("impress", "pptx"): "Impress MS PowerPoint 2007 XML",
     ("impress", "pdf"): "impress_pdf_Export",
     ("draw", "native"): "draw8",
     ("draw", "odg"): "draw8",
+    ("draw", "otg"): "draw8_template",
     ("draw", "pdf"): "draw_pdf_Export",
     ("draw", "svg"): "draw_svg_Export",
     ("draw", "png"): "draw_png_Export",
@@ -82,10 +84,10 @@ def tool_save_document(args):
         raise RuntimeError("Unsupported format %r for a %s document. Choose "
                            "from: %s" % (fmt, kind,
                                          sorted(f for k, f in _FILTERS if k == kind)))
-    if fmt == "pdf":
+    if fmt in ("pdf", "svg", "png"):
         if not path:
-            raise RuntimeError("PDF export needs a 'path'.")
-        doc.storeToURL(_to_url(path), (_pv("FilterName", filt),))
+            raise RuntimeError("%s export needs a 'path'." % fmt.upper())
+        doc.storeToURL(_to_url(path), (_pv("FilterName", filt), _pv("Overwrite", True)))
         return {"exported": os.path.abspath(path), "filter": filt}
     if path:
         doc.storeAsURL(_to_url(path),
@@ -108,7 +110,7 @@ def tool_close_document(args):
             raise RuntimeError("Document has no file yet — use save_document "
                                "with a 'path' first.")
         doc.store()
-    doc.close(False)
+    _close_doc_safe(doc)
     return {"closed": info}
 
 
@@ -132,7 +134,7 @@ def tool_reload_document(args):
         raise RuntimeError("The active document has no file URL — save it first.")
     if args.get("save", True):
         doc.store()
-    doc.close(False)
+    _close_doc_safe(doc)
     time.sleep(1.0)
     # 4 = MacroExecMode.ALWAYS_EXECUTE_NO_WARN (trusted-location workflows)
     newdoc = _desktop().loadComponentFromURL(url, "_blank", 0,
@@ -155,8 +157,7 @@ def tool_convert(args):
     out_dir = args.get("output_dir")
     desktop = _desktop()
     hidden = (_pv("Hidden", True),)
-    ext = {"pdf": "pdf", "odt": "odt", "docx": "docx", "txt": "txt",
-           "ods": "ods", "xlsx": "xlsx", "csv": "csv"}.get(to, to)
+    ext = to
     results = []
     for p in paths:
         if not os.path.exists(p):
@@ -280,6 +281,29 @@ def tool_export_document(args):
               or os.path.splitext(path)[1].lstrip(".")).lower()
     url = _to_url(path)
     if fmt == "pdf":
+        post_lang = args.get("lang")
+        post_dir = args.get("viewer_direction")
+        post_rtl_annots = bool(args.get("rtl_annots"))
+        post_font = args.get("acroform_font")
+        wants_post = bool(
+            (post_lang is not None and str(post_lang).strip())
+            or (post_dir is not None and str(post_dir).strip())
+            or post_rtl_annots
+            or (post_font is not None and str(post_font).strip())
+        )
+        if wants_post and (args.get("password") or args.get("owner_password")):
+            raise RuntimeError(
+                "PDF post-processing options (lang, viewer_direction, "
+                "rtl_annots, acroform_font) cannot be combined with "
+                "'password' or 'owner_password' because the exported PDF is "
+                "encrypted."
+            )
+        if post_dir is not None and str(post_dir).strip():
+            if str(post_dir).strip().lower() not in ("r2l", "l2r"):
+                raise ValueError(
+                    "viewer_direction must be 'r2l' or 'l2r', got %r"
+                    % (post_dir,)
+                )
         fd = []
         if args.get("page_range"):
             fd.append(_pv("PageRange", str(args["page_range"])))
@@ -321,20 +345,32 @@ def tool_export_document(args):
                        "impress": "impress_pdf_Export",
                        "draw": "draw_pdf_Export"}.get(_doc_kind(doc),
                                                       "calc_pdf_Export")
-        props = [_pv("FilterName", filter_name)]
+        props = [_pv("FilterName", filter_name), _pv("Overwrite", True)]
         if fd:
             props.append(_pv("FilterData",
                              uno.Any("[]com.sun.star.beans.PropertyValue",
                                      tuple(fd))))
         doc.storeToURL(url, tuple(props))
-        return {"exported": path, "format": "pdf"}
+        out = {"exported": path, "format": "pdf"}
+        if wants_post:
+            from ..pdf_post import postprocess_pdf
+            out["post_processed"] = postprocess_pdf(
+                path,
+                lang=post_lang,
+                viewer_direction=post_dir,
+                rtl_annots=post_rtl_annots,
+                acroform_font=post_font,
+                preserve_pdfa_ua=bool(args.get("pdfa") or args.get("pdfua")),
+            )
+        return out
     if fmt == "csv":
         delim = args.get("delimiter", ",")
         sep = ord(delim[0]) if delim else 44
         encoding = 76  # UTF-8 token in the CSV filter's charset table
         opts = "%d,%d,%d,1" % (sep, ord(args.get("quote", '"')[0]), encoding)
         props = [_pv("FilterName", "Text - txt - csv (StarCalc)"),
-                 _pv("FilterOptions", opts)]
+                 _pv("FilterOptions", opts),
+                 _pv("Overwrite", True)]
         doc.storeToURL(url, tuple(props))
         return {"exported": path, "format": "csv", "filter_options": opts}
     raise RuntimeError("export_document supports format 'pdf' or 'csv', got %r." % fmt)
@@ -438,9 +474,9 @@ TOOL_DEFS = [
      "description": "Open a document file (ods/xlsx/csv/odt/docx/...) in LibreOffice.",
      "inputSchema": _schema({"path": dict(_STR, description="absolute or relative file path")}, ["path"])},
     {"name": "save_document",
-     "description": "Save the active document. With 'path': save-as (format from extension or explicit 'format': ods/xlsx/csv/odt/docx/txt). 'format':'pdf' exports a PDF copy. Without 'path': save in place.",
+     "description": "Save the active document. With 'path': save-as (format from extension or explicit 'format': native/ods/ots/xlsx/csv/odt/ott/docx/txt/odp/otp/pptx/odg/otg/svg/png/pdf, including template formats ots/ott/otp/otg). 'format':'pdf'/'svg'/'png' exports a copy without changing the document URL. Without 'path': save in place.",
      "inputSchema": _schema({"path": _STR,
-                             "format": dict(_STR, enum=["native", "ods", "xlsx", "csv", "odt", "docx", "txt", "pdf"])})},
+                             "format": dict(_STR, enum=["native", "ods", "ots", "xlsx", "csv", "odt", "ott", "docx", "txt", "odp", "otp", "pptx", "odg", "otg", "svg", "png", "pdf"])})},
     {"name": "close_document",
      "description": "Close a document, optionally saving it first (save=true needs an existing file location). Targets a SPECIFIC doc by 'index'/'title'/'url' (recommended when several are open — focus alone can close the wrong one); defaults to the active document.",
      "inputSchema": _schema({"save": _BOOL,
@@ -455,7 +491,7 @@ TOOL_DEFS = [
      "description": "Read the dirty flag and optionally set it: modified=false marks the document saved, true forces it dirty. Returns the resulting state.",
      "inputSchema": _schema({"modified": dict(_BOOL, description="omit to just read; false=clear, true=force")})},
     {"name": "export_document",
-     "description": "Store to a path with filter options. format 'pdf' or 'csv'; defaults to the path extension. PDF supports archival (pdfa), ACCESSIBILITY (tagged, pdfua — pair these with set_alt_text or the pictures stay silent), FILLABLE FORMS (form_fields turns Writer form controls into real AcroForm fields a browser can fill and save), and two separate passwords: 'password' locks opening, 'owner_password' restricts what a reader may do (can_print / can_modify / can_copy / can_annotate).",
+     "description": "Store to a path with filter options. format 'pdf' or 'csv'; defaults to the path extension. PDF supports archival (pdfa), ACCESSIBILITY (tagged, pdfua — pair these with set_alt_text or the pictures stay silent), FILLABLE FORMS (form_fields turns Writer form controls into real AcroForm fields a browser can fill and save), pure-stdlib incremental RTL/font post-processing (lang, viewer_direction, rtl_annots, acroform_font — cannot be combined with password/owner_password), and two separate passwords: 'password' locks opening, 'owner_password' restricts what a reader may do (can_print / can_modify / can_copy / can_annotate).",
      "inputSchema": _schema({"path": _STR,
                              "format": dict(_STR, enum=["pdf", "csv"]),
                              "page_range": dict(_STR, description="PDF pages, e.g. '1-3'"),
@@ -471,6 +507,10 @@ TOOL_DEFS = [
                              "owner_password": dict(_STR, description="permissions password — restricts what a reader may do"),
                              "can_print": _BOOL, "can_modify": _BOOL,
                              "can_copy": _BOOL, "can_annotate": _BOOL,
+                             "lang": dict(_STR, description="PDF Catalog /Lang tag (e.g. 'ar', 'ar-LY', 'en-US') applied via incremental update"),
+                             "viewer_direction": dict(_STR, enum=["r2l", "l2r"], description="PDF /ViewerPreferences /Direction ('r2l' or 'l2r') applied via incremental update"),
+                             "rtl_annots": dict(_BOOL, description="reorder page /Annots top-to-bottom, right-to-left (row tolerance ~5 pt) and set /Tabs /R if unset"),
+                             "acroform_font": dict(_STR, description="path to a .ttf file or system font family name (e.g. 'Arial', 'Tahoma', 'Amiri') to embed as a Type0/CIDFontType2 font in /AcroForm /DR /Font with /DA updates and ToUnicode CMap"),
                              "delimiter": dict(_STR, description="CSV field delimiter (default ',')"),
                              "quote": dict(_STR, description="CSV text delimiter (default '\"')")},
                             ["path"])},
@@ -484,11 +524,11 @@ TOOL_DEFS = [
                              "index": dict(_INT, description="0-based index over open documents")})},
     # --- upstream-parity: document ops, macros, dispatcher, calc convenience ---
     {"name": "convert",
-     "description": "Headlessly convert document(s) to another format via LibreOffice filters (docx/xlsx->pdf, odt->docx, ...). Give 'path' (one) or 'paths' (many) + target 'to'; outputs land beside each source or in 'output_dir'. Each file is loaded hidden, stored, and closed — the active document is untouched.",
+     "description": "Headlessly convert document(s) to another format via LibreOffice filters (docx/xlsx->pdf, odt->docx, odt->ott, odp->otp, ...). Give 'path' (one) or 'paths' (many) + target 'to'; outputs land beside each source or in 'output_dir'. Each file is loaded hidden, stored, and closed — the active document is untouched.",
      "inputSchema": _schema({"path": dict(_STR, description="a single source file"),
                              "paths": {"type": "array", "items": {"type": "string"},
                                        "description": "multiple source files"},
-                             "to": dict(_STR, description="target format: pdf/docx/odt/xlsx/ods/csv/txt"),
+                             "to": dict(_STR, description="target format: pdf/docx/odt/ott/xlsx/ods/ots/csv/txt/odp/otp/pptx/odg/otg/svg/png"),
                              "output_dir": dict(_STR, description="output directory (default: beside each source)")})},
     {"name": "merge",
      "description": "Merge several Writer/text documents into one, in order, with a page break between them; save to 'output'. Text documents only (Calc/PDF merge out of scope).",

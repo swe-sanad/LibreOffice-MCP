@@ -7,6 +7,7 @@ from . import calc_data  # noqa: F401
 from . import calc_format  # noqa: F401
 from . import calc_sheets  # noqa: F401
 from . import shared_automation  # noqa: F401
+from . import shared_forms  # noqa: F401
 from . import shared_lifecycle  # noqa: F401
 from . import shared_properties  # noqa: F401
 from . import shared_recovery  # noqa: F401

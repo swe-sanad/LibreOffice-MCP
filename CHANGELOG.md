@@ -3,7 +3,46 @@
 All notable changes to the LibreOffice-Claude-Connector MCP server are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [0.12.0] — 2026-12-27
+
+### Added — Form controls: Writer anchoring, RTL/typography, accessibility & tab order
+
+- Extracted form-control tools into a dedicated module `mcp/loconn/tools/shared_forms.py` (605 lines; `shared_automation.py` slimmed from 1,133 → 655 lines).
+- **`insert_form_control`** (`mcp/loconn/tools/shared_forms.py`):
+  - Added `anchor_type` (`AS_CHARACTER`/`as_char`, `AT_CHARACTER`/`at_char`, `AT_PARAGRAPH`/`at_paragraph`, `AT_PAGE`/`at_page`, `AT_FRAME`/`at_frame`) and Writer placement targets: `table` (name or 0-based index) + `cell` (with optional `replace_cell_text`), `paragraph_index`, and `search` (with optional `match_case`), inserting via `target_text.insertTextContent(cursor, shape, False)` (defaulting to `AS_CHARACTER` inside table cells).
+  - Added Calc `sheet` targeting (resolved via `_resolve_sheet` instead of only the active sheet).
+  - Added model properties: `multiline` (`MultiLine`), `writing_mode` (`WritingMode` via `WritingMode2`: `lr-tb`/`ltr` → `0`, `rl-tb`/`rtl` → `1`, `context` → `4`, or int), `align` (`Align`: `left`/`center`/`right` or `0..2`), `font_name` (`FontName`), `font_size` (`FontHeight`), `help_text` (`HelpText` → ODF `HelpText` / PDF `/TU`), `tab_index` (`TabIndex`, plus optional `tabstop`), `readonly`/`read_only` aliasing, and explicit numeric-family casting (`float`/`int`/`str`).
+- **`form_control`** (`action="list"` and `action="set"`):
+  - Mirrors reading and updating `multiline`, `writing_mode`, `align`, `font_name`, `font_size`, `help_text`, `tab_index`, `tabstop`, and `read_only`/`readonly`.
+  - Enriched `action="list"` with Calc `sheet` and `ControlShape` metadata (`anchor_type`, `width_mm`, `height_mm`); fixed `_control_info` per-property exception isolation and `None`-stringification guards on `action="set"`.
+- Covered by offline tests in `tests/test_form_controls.py` and live LibreOffice integration test `tests/integration/test_rtl_forms_and_pdf_uno.py`.
+
+### Added — `save_document` template & filter parity
+
+- Added `("impress", "otp"): "impress8_template"` and `("draw", "otg"): "draw8_template"` to `_FILTERS` in `mcp/loconn/tools/shared_lifecycle.py`.
+- Aligned `save_document`'s JSON schema `format` enum and description with all 17 formats in `_FILTERS` (including `"ott"`, `"ots"`, `"otp"`, `"otg"`, `"odp"`, `"pptx"`, `"odg"`, `"svg"`, `"png"`), routed export-only formats (`pdf`/`svg`/`png`) through `storeToURL` with `Overwrite=True`, added explicit `Overwrite=True` to `export_document`, and simplified `convert`'s extension mapping.
+
+### Added — `export_document` pure-stdlib PDF post-processing (`mcp/loconn/pdf_rw.py` & `mcp/loconn/pdf_post.py`)
+
+- New zero-dependency stdlib-only PDF incremental-update layer split cleanly into `mcp/loconn/pdf_rw.py` (lexer, parser, serializer, classic `xref` tables + PDF 1.5+ `/Type /XRef` + `/Type /ObjStm` reader/writer) and `mcp/loconn/pdf_post.py` (TrueType `.ttf` parser/embedder + 4 composable operations), rejecting encrypted PDFs (`/Encrypt`) cleanly.
+- Wired four new optional `export_document` parameters:
+  - `lang`: overrides PDF Catalog `/Lang` (e.g. `"ar"`, `"ar-LY"`).
+  - `viewer_direction`: sets `/ViewerPreferences /Direction` to `/R2L` or `/L2R` (merging any existing inline or indirect `/ViewerPreferences`).
+  - `rtl_annots`: reorders each page's `/Annots` array top-to-bottom, right-to-left by `/Rect` (grouping same-row fields by 5 pt midpoint tolerance OR ≥40% vertical overlap for mixed-height table rows, and setting `/Tabs /R` if unset).
+  - `acroform_font`: embeds an unsubsetted TrueType (`.ttf` path or system font family name) as `Type0`/`CIDFontType2`/`FontFile2`/`ToUnicode` into `/AcroForm /DR /Font` and rewrites widget `/DA` strings (setting `/NeedAppearances true` only when neither `pdfa` nor `pdfua` is enabled).
+- Verified offline in `tests/test_pdf_post.py` and live against LibreOffice 26.2 in `tests/integration/test_rtl_forms_and_pdf_uno.py`.
+
+### Fixed — `soffice.bin` `ListBox::Resize()` crash on Windows GUI close & Safe Mode diagnostics
+
+- Added `_close_doc_safe(doc, timeout=5.0)` in `mcp/loconn/core.py` and wired it into `close_document`, `reload_document`, and `checkpoint_document(restore)`: closes visible GUI windows via asynchronous `.uno:CloseDoc` on the frame's own dispatcher so `SfxFrame::DoClose` / `SidebarController::disposeDecks()` runs on LibreOffice's Main UI Thread instead of a URP worker thread (preventing the `WinSalInstance::DestroyFrame()` `SolarMutex::doRelease()` race that triggered `0xc0000005` in `ListBox::Resize()`). Falls back to `doc.close(False)` for hidden/headless docs or timeout.
+- Added Safe Mode marker and `"LibreOffice (Safe Mode)"` window detection in `lo_health` (`mcp/loconn/tools/shared_recovery.py`) and explicit Safe Mode hints in timeout/connection error messages (`mcp/loconn/core.py`). Covered by `tests/test_safe_close.py`.
+
+### Added — Mandatory agent feedback directive, protocol test fix & doc polish
+
+- `mcp/loconn/registry.py` (`register()`) appends `FEEDBACK_NOTE` to every registered tool's description (all 222 tools) idempotently without mutating caller dicts.
+- Updated `SERVER_INSTRUCTIONS` in `mcp/libreoffice_mcp.py` (adding `AGENT FEEDBACK & CONTINUOUS IMPROVEMENT` and fixing stale "quarter of the tools" / "186 tool descriptions" wording) and added the directive to both shipped skills (`skills/libreoffice-documents/SKILL.md`, `skills/libreoffice-spreadsheets/SKILL.md`).
+- Fixed `mcp/test_mcp_protocol.py` under LibreOffice 26.2's Windows Python where `sys.executable` points to the `python-core-*` directory, and strengthened handshake/schema assertions.
+- Updated `scripts/gen_mcp_tools_doc.py` to emit a single top-level **Agent Feedback Requirement** callout in `docs/MCP-TOOLS.md` while keeping the live `tools/list` payload carrying `FEEDBACK_NOTE` on every tool, and regenerated `docs/MCP-TOOLS.md`. Covered by `tests/test_agent_feedback.py`.
 
 ### Fixed — `list_documents` always raised `NameError`
 

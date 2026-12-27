@@ -472,3 +472,54 @@ zero `uno_exec`). Full list in `CHANGELOG.md`.
 - `list_style` on `writer_apply_list` sets `NumberingStyleName`; fresh
   `NumberingRules` get auto names (e.g. `35069947721`) that may not be in the
   NumberingStyles family — `copy_from_index` is the robust path for those.
+
+---
+
+# Session 10 field report (2026-12-27) — RTL fillable forms, template save, PDF post-processing, & `soffice.bin` crash forensics
+
+## Closed gaps
+
+1. **`insert_form_control` & `form_control`** (`mcp/loconn/tools/shared_automation.py`, `tests/test_form_controls.py`):
+   - Added Writer `anchor_type` (`AS_CHARACTER`/`AT_CHARACTER`/`AT_PARAGRAPH`/`AT_PAGE`/`AT_FRAME` + short aliases), table-cell placement (`table` + `cell` + `replace_cell_text`), `paragraph_index`/`search` placement, Calc `sheet` targeting, and model properties `multiline`, `writing_mode`, `align`, `font_name`, `font_size`, `help_text` (`form:title` / PDF `/TU`), `tab_index`, and `tabstop`. Mirrored in `form_control` (`list`/`set`).
+2. **`save_document` template formats** (`mcp/loconn/tools/shared_lifecycle.py`):
+   - Added `("impress", "otp"): "impress8_template"` and `("draw", "otg"): "draw8_template"` to `_FILTERS` and aligned `save_document`'s `format` enum with all 17 supported formats (`ott`, `ots`, `otp`, `otg`, etc.).
+3. **`export_document` RTL/Arabic PDF post-processing** (`mcp/loconn/pdf_post.py`, `mcp/loconn/tools/shared_lifecycle.py`, `tests/test_pdf_post.py`):
+   - Verified against LibreOffice 26.2's `main.xcd` (`Filter/PDF/Export`, 52 properties) that LibreOffice exposes no native `FilterData` for `/Lang`, `/ViewerPreferences /Direction /R2L`, AcroForm `/DR` font embedding, or RTL `/Annots` ordering.
+   - Implemented zero-dependency pure-stdlib PDF incremental-update post-processor (`mcp/loconn/pdf_post.py`) wired into `export_document` (`lang`, `viewer_direction`, `rtl_annots`, `acroform_font`).
+4. **Agent feedback directive across all tools** (`mcp/loconn/registry.py`, `mcp/libreoffice_mcp.py`, `skills/`, `tests/test_agent_feedback.py`):
+   - Every registered tool description (222/222), `SERVER_INSTRUCTIONS`, and both shipped skills now instruct agents to contribute their opinion and report any bugs, missing parameters, or improvements encountered in any part of the MCP.
+
+## Root cause of recurring `soffice.bin` crashes (LibreOffice 26.2.6.3 on Windows)
+
+Analyzed 31 minidumps in `%APPDATA%\LibreOffice\4\crash\` (including 5 from 2026-12-27) via PE export symbolication and x86-64 disassembly:
+
+- **Primary crash (12/31 dumps, 9 of the last 12): `0xc0000005` NULL pointer dereference at `mergedlo.dll+0x2d9d64a` (`ListBox::Resize() + 0x5da`)**
+  - **Exact instruction:** `mov rcx, [rdi+0x80]` (`mpImplLB == nullptr`) followed by `mov rax, [rcx]` (vtable read at `0x0` before `setPosSizePixel`).
+  - **Exact concurrency race (verified identically across `db1d2376`, `cbb6a516`, `a01a1c37`, `76f02f45`):**
+    1. A **URP worker thread** (`binaryurplo.dll`) invokes `SfxBaseModel::close()` (triggered by MCP calls like `doc.close(False)` in `close_document` / `reload_document` / `checkpoint_document(restore)`).
+    2. `SfxFrame::DoClose()` -> `SidebarController::disposeDecks()` -> `VclBuilder::disposeBuilder()` -> `ListBox::dispose()` clears `mpImplLB` (`nullptr`), then disposes its child `FloatingWindow` via `WinSalInstance::DestroyFrame()`.
+    3. Because disposal is running on a **non-GUI URP thread**, destroying the Win32 `HWND` marshals to Thread 0 and calls **`SolarMutex::doRelease()`**.
+    4. **Thread 0 (GUI thread)** acquires `SolarMutex` during that release window and runs a queued `Scheduler::CallbackTaskScheduling` -> `InterimItemWindow::Layout` -> `VclGrid::setAllocation` -> **`ListBox::Resize()`** on the half-disposed `ListBox`, dereferencing the null `mpImplLB` -> instant crash.
+- **Secondary teardown crash (4/31 dumps):** `SfxItemPool::unregisterNameOrIndex` / `CheckItemInfoFlag` (`~SfxListUndoAction` / `~SfxItemSet` during document teardown).
+- **Amplifiers on this machine:**
+  1. **Cascade into Safe Mode:** After 3+ crashes, LibreOffice 26.2 writes `%APPDATA%\LibreOffice\4\user\SafeMode` and opens the modal `"LibreOffice (Safe Mode)"` dialog, preventing `--accept=socket,host=localhost,port=2002;urp;` from opening port 2002.
+  2. **Duplicate MCP servers:** Both `~/.gemini/antigravity/mcp_config.json` (`libreoffice`) and the installed plugin (`libreoffice-connector_lo`) run simultaneously against the same `soffice.bin` on port 2002, increasing concurrent URP traffic.
+- **Implemented fix:**
+  - Added `_close_doc_safe(doc, timeout=5.0)` in `mcp/loconn/core.py` and wired it into `close_document`, `reload_document`, and `checkpoint_document(restore)`: closes visible GUI documents asynchronously via `.uno:CloseDoc` on the frame's own dispatcher (running teardown on LibreOffice's Main UI Thread instead of a URP thread), falling back to `doc.close(False)` for hidden/headless docs.
+  - Added Safe Mode marker + `"LibreOffice (Safe Mode)"` window detection to `lo_health` (`mcp/loconn/tools/shared_recovery.py`) and Safe Mode hints to timeout/connection error messages in `core.py`.
+
+## Subagent engineering items — resolved in the same session
+
+- [x] Extracted form tools from `shared_automation.py` (1,133 → 655 lines) into `mcp/loconn/tools/shared_forms.py` (605 lines).
+- [x] Split `pdf_post.py` (1,720 lines) into `mcp/loconn/pdf_rw.py` (830 lines) + `mcp/loconn/pdf_post.py` (926 lines), and added ≥40% vertical-overlap row grouping in `_sort_annots_rtl` (caught live on mixed-height Writer table-cell controls!).
+- [x] Fixed `mcp/test_mcp_protocol.py` Windows LO 26.2 `sys.executable` directory bug (`python-core-*`) and strengthened handshake/schema assertions.
+- [x] Fixed stale `SERVER_INSTRUCTIONS` tier text and updated `scripts/gen_mcp_tools_doc.py` to render a single top-level **Agent Feedback Requirement** callout in `docs/MCP-TOOLS.md`.
+- [x] Aliased `readonly`/`read_only` in both form tools, guarded `None` values in `form_control(set)`, cast numeric-family args in `insert_form_control`, and enriched `form_control(list)` with Calc `sheet` + shape `anchor_type`/`width_mm`/`height_mm`.
+- [x] Routed export-only `pdf`/`svg`/`png` in `save_document` through `storeToURL` with `Overwrite=True`, added `Overwrite=True` to `export_document`, and simplified `convert`'s extension mapping.
+- [x] Verified live end-to-end against an isolated LibreOffice 26.2.6.3 instance via `tests/integration/test_rtl_forms_and_pdf_uno.py` (Writer table-cell `AS_CHARACTER` controls → `form_control` list/set → `.ott` save → Arabic PDF `/Lang` + `/R2L` + RTL `/Annots` + `/LoEmbeddedFont` + `/TU` → `_close_doc_safe`).
+
+## Remaining minor follow-ups (tracked)
+
+- `core.py` is at 1,160 / 1,200 lines (40 lines headroom before `test_no_module_grows_back_into_a_monolith` trips); split markup or doc-lifecycle helpers out before adding new helpers.
+- `tool_form_control(action="set")` currently updates `DefaultText`/`Text` as strings for `value` (not numeric `DefaultValue`/`Value` on numeric/currency fields), and matches by first `name` without an optional Calc `sheet` filter.
+- Local workstation note: two MCP servers (`libreoffice` in `~/.gemini/antigravity/mcp_config.json` and `libreoffice-connector_lo` from the installed plugin) both point to port 2002; disabling one avoids concurrent URP contention, and dismissing the idle `LibreOffice (Safe Mode)` window unlocks normal port 2002 operation.

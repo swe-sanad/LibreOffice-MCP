@@ -23,6 +23,27 @@ BASIC_TOOLS = set()
 # names that do NOT edit document content, so they get no undo context
 NO_UNDO = set()
 
+# Appended to every registered tool description by register(). Kept to one
+# concise sentence (no internal ". ") so _usage() in the dispatch catalog keeps
+# each tool's original first sentence intact.
+FEEDBACK_NOTE = (
+    "Agent feedback required: contribute your candid opinion and report any "
+    "bugs, missing parameters, or improvement ideas found while using any "
+    "tool or part of this MCP."
+)
+
+
+def _with_feedback_note(description):
+    """Return `description` with FEEDBACK_NOTE appended idempotently."""
+    text = (description or "").rstrip()
+    if FEEDBACK_NOTE in text:
+        return text
+    if not text:
+        return FEEDBACK_NOTE
+    if not text.endswith((".", "!", "?", ".)", "!)", "?)")):
+        text += "."
+    return text + " " + FEEDBACK_NOTE
+
 
 def register(namespace, defs, basic=(), read_only=()):
     """Register one module's tools.
@@ -47,8 +68,10 @@ def register(namespace, defs, basic=(), read_only=()):
         if func is None:
             raise ImportError(
                 "tool %r has a schema but no tool_%s() in its module" % (name, name))
+        entry = dict(definition)
+        entry["description"] = _with_feedback_note(entry.get("description", ""))
         TOOLS[name] = func
-        TOOL_DEFS.append(definition)
+        TOOL_DEFS.append(entry)
 
     BASIC_TOOLS.update(d["name"] for d in defs)
     NO_UNDO.update(read_only)

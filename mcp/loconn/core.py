@@ -132,8 +132,10 @@ def _connect():
                 raise RuntimeError(
                     "Launched LibreOffice but still no UNO listener on port %d. "
                     "Most likely another LibreOffice instance was already running "
-                    "WITHOUT a listener (single-instance swallows the new launch). "
-                    "Close all LibreOffice windows and retry — or install the "
+                    "WITHOUT a listener (single-instance swallows the new launch), "
+                    "or a 'LibreOffice (Safe Mode)' dialog is open and blocking "
+                    "startup after prior crashes. Close all LibreOffice windows "
+                    "(dismiss Safe Mode if shown) and retry — or install the "
                     "agent-acceptor extension (claude-connector .oxt) so every "
                     "running LibreOffice is reachable, or start it yourself: "
                     'soffice --norestore "--accept=socket,host=localhost,port=%d;urp;"'
@@ -216,9 +218,10 @@ def _run_with_timeout(func, seconds):
         raise ToolTimeout(
             "LibreOffice did not answer within %gs. It is almost certainly "
             "showing a dialog that is waiting for a person — a Save, a document "
-            "recovery prompt, or a 'file is locked' warning. Switch to the "
-            "LibreOffice window, dismiss it, then retry. (Raise LO_CALL_TIMEOUT "
-            "if this was simply a slow operation.)" % seconds)
+            "recovery prompt, a 'LibreOffice (Safe Mode)' dialog, or a 'file is "
+            "locked' warning. Switch to the LibreOffice window, dismiss it, "
+            "then retry. (Raise LO_CALL_TIMEOUT if this was simply a slow "
+            "operation.)" % seconds)
     if "error" in box:
         raise box["error"]
     return box.get("value")
@@ -419,6 +422,64 @@ def _activate(doc):
         doc.getCurrentController().getFrame().activate()
     except Exception:
         pass
+
+
+def _close_doc_safe(doc, timeout=5.0):
+    """Close `doc` on LibreOffice's Main UI Thread when it has a visible GUI
+    frame (avoiding a 26.2.x Windows crash where SfxBaseModel::close() on a
+    URP worker thread races ListBox::Resize() during sidebar disposal).
+    Returns 'dispatch' if closed via .uno:CloseDoc, else 'close'."""
+    import time
+    visible, frame = False, None
+    try:
+        ctrl = doc.getCurrentController()
+        frame = ctrl.getFrame() if ctrl is not None else None
+        win = frame.getContainerWindow() if frame is not None else None
+        visible = bool(win and win.isVisible())
+    except Exception:
+        visible = False
+    if visible and frame is not None:
+        try:
+            doc.setModified(False)
+        except Exception:
+            pass
+        disp = None
+        try:
+            st = _connect()
+            url = _uno_struct("com.sun.star.util.URL")
+            url.Complete = ".uno:CloseDoc"
+            parser = st["smgr"].createInstanceWithContext(
+                "com.sun.star.util.URLTransformer", st["ctx"])
+            ok, url = parser.parseStrict(url)
+            if ok:
+                disp = frame.queryDispatch(url, "_self", 0)
+        except Exception:
+            disp = None
+        if disp is not None:
+            try:
+                disp.dispatch(url, ())
+            except Exception as exc:
+                blob = (type(exc).__name__ + " " + str(exc)).lower()
+                if "disposedexception" in blob and "urp bridge" not in blob:
+                    return "dispatch"
+                disp = None
+        if disp is not None:
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            while True:
+                try:
+                    if not any(d is doc or d == doc for d in _open_docs()):
+                        return "dispatch"
+                    doc.isModified()
+                except Exception as exc:
+                    blob = (type(exc).__name__ + " " + str(exc)).lower()
+                    if "disposedexception" in blob and "urp bridge" not in blob:
+                        return "dispatch"
+                    break
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+    doc.close(False)
+    return "close"
 
 
 def _require_calc():

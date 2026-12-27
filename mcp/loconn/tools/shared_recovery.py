@@ -255,7 +255,7 @@ def tool_checkpoint_document(args):
         import unohelper
         target_path = unohelper.fileUrlToSystemPath(original)
         doc.setModified(False)      # discard in-memory edits, then close
-        doc.close(False)
+        _close_doc_safe(doc)
         shutil.copyfile(source, target_path)
         reopened = _desktop().loadComponentFromURL(_to_url(target_path),
                                                    "_blank", 0, ())
@@ -350,6 +350,85 @@ def tool_document_watch(args):
                        "No edits from the user since the watch started.")}
 
 
+def _find_safe_mode_window():
+    """Return True if a visible Windows top-level window is titled
+    'LibreOffice (Safe Mode)'. Best-effort and non-blocking."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        found = [False]
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _cb(hwnd, _lparam):
+            try:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                if "libreoffice (safe mode)" in buf.value.lower():
+                    found[0] = True
+                    return False
+            except Exception:
+                return True
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
+        return found[0]
+    except Exception:
+        return False
+
+
+def _detect_safe_mode():
+    """Detect LibreOffice SafeMode profile markers and any visible Safe Mode
+    dialog window (non-blocking; safe when disconnected)."""
+    markers = []
+    seen = set()
+
+    def _check(path):
+        if not path:
+            return
+        norm = os.path.normcase(os.path.normpath(path))
+        if norm not in seen and os.path.exists(path):
+            seen.add(norm)
+            markers.append(os.path.normpath(path))
+
+    if _state.get("smgr") is not None and _state.get("ctx") is not None:
+        try:
+            ps = _state["smgr"].createInstanceWithContext(
+                "com.sun.star.util.PathSettings", _state["ctx"])
+            user_cfg = getattr(ps, "UserConfig", None)
+            if user_cfg:
+                if str(user_cfg).lower().startswith("file:"):
+                    import unohelper
+                    cfg_path = unohelper.fileUrlToSystemPath(user_cfg)
+                else:
+                    cfg_path = str(user_cfg)
+                cfg_norm = os.path.normpath(cfg_path)
+                if os.path.basename(cfg_norm).lower() == "config":
+                    _check(os.path.join(os.path.dirname(cfg_norm), "SafeMode"))
+                _check(os.path.join(cfg_norm, "SafeMode"))
+        except Exception:
+            pass
+
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            _check(os.path.join(appdata, "LibreOffice", "4", "user", "SafeMode"))
+
+    dialog_open = _find_safe_mode_window()
+    return {
+        "active": bool(markers or dialog_open),
+        "markers": markers,
+        "dialog_open": dialog_open,
+    }
+
+
 def tool_lo_health(args):
     """Pre-flight: is it safe to start editing, and is anything at risk?"""
     state = _connect()
@@ -387,6 +466,20 @@ def tool_lo_health(args):
                             % info.get("title"))
         docs.append(info)
     report["documents"] = docs
+
+    safe_mode = _detect_safe_mode()
+    report["safe_mode_marker"] = (safe_mode["markers"][0]
+                                  if safe_mode["markers"] else None)
+    report["safe_mode_dialog"] = bool(safe_mode["dialog_open"])
+    if safe_mode["dialog_open"]:
+        problems.append("A 'LibreOffice (Safe Mode)' dialog is open and blocks "
+                        "UNO startup/automation. Dismiss it (Continue in Safe "
+                        "Mode or Restart in Normal Mode) before retrying.")
+    if safe_mode["markers"]:
+        problems.append("LibreOffice SafeMode marker detected at %s (written "
+                        "after repeated crashes). Restart in Normal Mode or "
+                        "remove the marker once stable."
+                        % ", ".join(safe_mode["markers"]))
 
     recovery = _recovery_state()
     report["recovery"] = recovery

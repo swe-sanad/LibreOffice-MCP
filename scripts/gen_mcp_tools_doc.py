@@ -29,26 +29,58 @@ TITLES = {
 }
 
 
-def main():
+def _strip_feedback_note(description):
+    """Remove the trailing FEEDBACK_NOTE from a tool description for docs."""
+    note = registry.FEEDBACK_NOTE
+    text = (description or "").rstrip()
+    if text.endswith(note):
+        text = text[: -len(note)].rstrip()
+    return text
+
+
+def render_doc(defs=None, basic_tools=None, tools_map=None, version=None):
+    """Render docs/MCP-TOOLS.md markdown from the live (or supplied) registry."""
+    defs = registry.TOOL_DEFS if defs is None else defs
+    basic_tools = registry.BASIC_TOOLS if basic_tools is None else basic_tools
+    tools_map = registry.TOOLS if tools_map is None else tools_map
+    version = libreoffice_mcp.SERVER_VERSION if version is None else version
+
     # group by the module each tool registered from
     sections = []
-    for definition in registry.TOOL_DEFS:
-        module = registry.TOOLS[definition["name"]].__module__.rsplit(".", 1)[-1]
+    for definition in defs:
+        module = tools_map[definition["name"]].__module__.rsplit(".", 1)[-1]
         if not sections or sections[-1]["module"] != module:
             sections.append({"module": module, "tools": []})
         sections[-1]["tools"].append(definition)
 
     total = sum(len(s["tools"]) for s in sections)
-    basic = len(registry.BASIC_TOOLS)
+    basic = sum(1 for s in sections for d in s["tools"] if d["name"] in basic_tools)
+    if basic >= total:
+        tier_line = (
+            "All **%d** registered tools are advertised by default (`LO_TOOLS`). "
+            "`dispatch` with `tool='list'` / `tool='describe'` provides a compact "
+            "grouped catalog and side-effect-free schema lookup. A ✅ marks a tool "
+            "in the default advertised tier." % total
+        )
+    else:
+        tier_line = (
+            "**%d** are advertised by default; the rest are reachable by name "
+            "through `dispatch`. Set `LO_TOOLS=full` to advertise them all. A ✅ "
+            "marks a tool in the everyday tier." % basic
+        )
+
     out = [
         "# MCP tool reference", "",
         "All **%d tools** of the `libreoffice` MCP server (v%s), generated from the"
-        % (total, libreoffice_mcp.SERVER_VERSION),
+        % (total, version),
         "live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.", "",
-        "**%d** are advertised by default; the rest are reachable by name through"
-        % basic,
-        "`dispatch`. Set `LO_TOOLS=full` to advertise them all. A ✅ marks a tool in",
-        "the everyday tier.", "",
+        tier_line, "",
+        "> **Agent Feedback Requirement:** Every live `tools/list` description "
+        "appends the following directive (omitted from individual table rows "
+        "below for readability):",
+        ">",
+        "> " + registry.FEEDBACK_NOTE,
+        "",
         "One section per source module — the document mirrors `mcp/loconn/tools/`.",
         "",
     ]
@@ -60,14 +92,20 @@ def main():
                 "| Tool | | Description |", "|---|---|---|"]
         for definition in section["tools"]:
             name = definition["name"]
+            desc = _strip_feedback_note(definition["description"])
             out.append("| `%s` | %s | %s |" % (
-                name, "✅" if name in registry.BASIC_TOOLS else "",
-                definition["description"].replace("|", "\\|")))
+                name, "✅" if name in basic_tools else "",
+                desc.replace("|", "\\|")))
         out.append("")
 
-    io.open(OUT, "w", encoding="utf-8", newline="").write("\n".join(out))
+    return "\n".join(out), total, basic, len(sections)
+
+
+def main():
+    content, total, basic, section_count = render_doc()
+    io.open(OUT, "w", encoding="utf-8", newline="").write(content)
     print("wrote %s: %d tools (%d advertised) in %d sections"
-          % (OUT, total, basic, len(sections)))
+          % (OUT, total, basic, section_count))
 
 
 if __name__ == "__main__":

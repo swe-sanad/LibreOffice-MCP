@@ -24,7 +24,7 @@ from loconn import tools as _tools           # noqa: E402,F401 - self-registerin
 globals().update({"tool_" + _n: _f for _n, _f in TOOLS.items()})
 
 SERVER_NAME = "libreoffice"
-SERVER_VERSION = "0.11.1"
+SERVER_VERSION = "0.12.0"
 DEFAULT_PROTOCOL = "2024-11-05"
 
 # TOOLS, TOOL_DEFS, _BASIC_TOOLS, _NO_UNDO, _full_tier, _advertised_tools all
@@ -36,7 +36,7 @@ DEFAULT_PROTOCOL = "2024-11-05"
 
 # Sent once, in the initialize reply. This is where a server says HOW it wants
 # to be used — the standard place for it, and cheaper than repeating guidance in
-# 186 tool descriptions. Spend it on decisions, not on trivia.
+# all registered tool descriptions. Spend it on decisions, not on trivia.
 SERVER_INSTRUCTIONS = """\
 You are editing documents that are open in LibreOffice on the user's own screen.
 Edits appear immediately and there is no separate commit step, so treat the
@@ -72,13 +72,19 @@ BEFORE ANY LARGE OR DESTRUCTIVE EDIT, call checkpoint_document. LibreOffice does
 NOT record bulk cell-range writes for undo, so Ctrl+Z will not bring back data
 that calc_write_range overwrote — a checkpoint is the only way back.
 
-Only about a quarter of the tools are advertised by default. `dispatch` with
-tool='list' is the authoritative catalog of everything this server can do; check
-it before telling a user something is not possible.
+All registered tools are advertised directly by default (`LO_TOOLS`). `dispatch`
+with tool='list' / tool='describe' provides a compact grouped catalog and
+side-effect-free schema lookup; check it before telling a user something is not
+possible.
 
 If a call fails, read the structured error: `retryable` says whether to try
 again, and `hint` says what to do instead. lo_health explains most "it stopped
-working" situations."""
+working" situations.
+
+AGENT FEEDBACK & CONTINUOUS IMPROVEMENT:
+Every agent using this LibreOffice MCP server MUST contribute its candid
+opinion and report any bugs, friction, missing parameters, schema gaps, or
+improvement ideas encountered while using any tool or part of the MCP."""
 
 
 

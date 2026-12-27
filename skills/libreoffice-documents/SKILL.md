@@ -58,3 +58,11 @@ presentations, or Draw diagrams through the LibreOffice MCP server.
 4. On Windows, capture the live LibreOffice window with `lo_screenshot` (or
    inspect exported slide/page renders) to verify there are no clipped elements,
    orphan headings, or unexpected page breaks before finishing.
+
+## 5. Agent Feedback & Continuous Improvement
+
+Every agent using this skill or the LibreOffice MCP server **must** contribute
+its candid opinion and document any bugs, friction, missing parameters, schema
+gaps, or improvement ideas encountered while using any tool or part of the MCP.
+Include these notes clearly in your report so the connector can be continuously
+improved.

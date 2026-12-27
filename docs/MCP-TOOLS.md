@@ -1,11 +1,13 @@
 # MCP tool reference
 
-All **222 tools** of the `libreoffice` MCP server (v0.11.1), generated from the
+All **222 tools** of the `libreoffice` MCP server (v0.12.0), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
-**222** are advertised by default; the rest are reachable by name through
-`dispatch`. Set `LO_TOOLS=full` to advertise them all. A ✅ marks a tool in
-the everyday tier.
+All **222** registered tools are advertised by default (`LO_TOOLS`). `dispatch` with `tool='list'` / `tool='describe'` provides a compact grouped catalog and side-effect-free schema lookup. A ✅ marks a tool in the default advertised tier.
+
+> **Agent Feedback Requirement:** Every live `tools/list` description appends the following directive (omitted from individual table rows below for readability):
+>
+> Agent feedback required: contribute your candid opinion and report any bugs, missing parameters, or improvement ideas found while using any tool or part of this MCP.
 
 One section per source module — the document mirrors `mcp/loconn/tools/`.
 
@@ -113,7 +115,6 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 |---|---|---|
 | `lo_screenshot` | ✅ | Save a PNG screenshot of the LibreOffice WINDOW itself (PrintWindow — captures the real GUI rendering even when the window is behind others; PDF export can differ from the screen, e.g. form controls on RTL sheets). Windows-only. Returns the saved file path. |
 | `get_current_selection` | ✅ | Get the user's current selection: a Calc cell range (with data) or the selected Writer text. |
-| `insert_form_control` | ✅ | Insert a form control into the active Calc sheet or Writer document — the whole Form menu. Position and size in mm. For a button, 'url' opens a URL/dispatch command when clicked; listbox/combobox take 'items'; the numeric family (numeric, currency, formatted, date, time) takes value/min/max/decimals. 'required' and 'readonly' apply wherever the control supports them. Export with export_document form_fields=true to turn these into fillable PDF fields. (Image Control and Table Control are database-bound and need a data source, so they are not offered here.) |
 | `run_macro` | ✅ | Invoke a macro in the active document and return its result. 'name' is 'Library.Module.Sub' (document Basic), 'Module.Sub' (Standard library), or a full vnd.sun.star.script: URI. |
 | `basic_module` | ✅ | Manage the active document's embedded Basic: action 'list' (libraries + modules with sizes), 'get' (module source), 'set' (create/replace module source). After 'set', invoke a no-op Sub via run_macro as a compile check — one syntax error silently disables the whole module. |
 | `inspect_ods` | ✅ | Regex-search inside the SAVED file's zip entries (content.xml by default) — the ground truth of what serialized, independent of the in-memory model. Defaults to the active document's file. |
@@ -122,11 +123,17 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `bind_document_event` | ✅ | Bind (or clear) a Basic/script macro to a document event such as OnSave, OnLoad, OnModifyChanged, OnPrint. Omit 'script' to clear the binding. |
 | `list_embedded_objects` | ✅ | List embedded images and OLE objects with name, type, and size (mm). Writer: graphics + embedded objects. Calc: DrawPage graphic/OLE shapes across all sheets. |
 | `insert_ole_object` | ✅ | Embed an OLE object. Give 'object' (math/calc/chart) or a raw 'clsid'. Writer: inserts at the end. Calc: adds to a sheet's DrawPage at the given size. |
-| `form_control` | ✅ | Manage existing form controls (Writer or Calc). action 'list' returns each control's form/name/type/props; action 'set' updates a control by 'name': label, value, state (0/1/2), enabled, read_only, items (listbox). |
 | `batch` | ✅ | Run several tool calls in one round-trip. 'operations' is a list of {tool, args}; returns each result/error in order. stop_on_error (default true) halts on the first failure. Cuts latency on long multi-step document builds. |
 | `run_python_macro` | ✅ | Invoke a PYTHON macro via the script provider (complements run_macro's Basic). 'name' is a full vnd.sun.star.script: URI, or 'file.py$function' resolved at 'location' (user/share/document; default user). Returns the macro's return value. |
 | `list_macros` | ✅ | Discover macros: document Basic libraries -> modules, plus user Python script files. Best-effort (application Basic isn't always enumerable). |
 | `dispatch` | ✅ | Escape hatch to EVERY tool this server has, including the ones not advertised in the current tier: run any of them by name — {tool, args}. Omit 'tool' (or use 'list'/'help') for the full catalog; use tool='describe' with args={'tool': '<name>'} to inspect a tool's schema without executing it. Use this whenever the advertised set has no tool for the job — the catalog is the authoritative list of what is possible. |
+
+## Cross-application — forms
+
+| Tool | | Description |
+|---|---|---|
+| `insert_form_control` | ✅ | Insert a form control into a Calc sheet (optional 'sheet') or Writer document — the whole Form menu. Position and size in mm. In Writer, pass 'anchor_type' (AS_CHARACTER/as_char, AT_CHARACTER/at_char, AT_PARAGRAPH/at_paragraph, AT_PAGE/at_page, AT_FRAME/at_frame) and optional text placement ('table'+'cell' with optional 'replace_cell_text', 'paragraph_index', or 'search'); for AS_CHARACTER, x_mm/y_mm are ignored. Supports readonly (alias read_only), multiline, writing_mode (lr-tb/ltr/rl-tb/rtl/context or int), align (left/center/right or 0/1/2), font_name, font_size, help_text (ODF form:title / PDF AcroForm /TU), and tab_index (enables Tabstop unless disabled). Export with export_document form_fields=true to turn these into fillable PDF fields. (Image Control and Table Control are database-bound and need a data source, so they are not offered here.) |
+| `form_control` | ✅ | Manage existing form controls (Writer or Calc). action 'list' returns each control's form/name/type/props (including MultiLine, WritingMode, Align, FontName, FontHeight, HelpText, TabIndex, Tabstop) plus sheet (Calc) and anchor_type/width_mm/height_mm when discoverable from DrawPage shapes; action 'set' updates a control by 'name': label, value, state (0/1/2), enabled, read_only (alias readonly), items (listbox), multiline, writing_mode, align, font_name, font_size, help_text, tab_index. |
 
 ## Cross-application — lifecycle
 
@@ -135,14 +142,14 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `list_documents` | ✅ | List the documents currently open in LibreOffice. |
 | `create_document` | ✅ | Create and open a new empty document ('calc' spreadsheet, 'writer' text document, 'impress' presentation, or 'draw' drawing). |
 | `open_document` | ✅ | Open a document file (ods/xlsx/csv/odt/docx/...) in LibreOffice. |
-| `save_document` | ✅ | Save the active document. With 'path': save-as (format from extension or explicit 'format': ods/xlsx/csv/odt/docx/txt). 'format':'pdf' exports a PDF copy. Without 'path': save in place. |
+| `save_document` | ✅ | Save the active document. With 'path': save-as (format from extension or explicit 'format': native/ods/ots/xlsx/csv/odt/ott/docx/txt/odp/otp/pptx/odg/otg/svg/png/pdf, including template formats ots/ott/otp/otg). 'format':'pdf'/'svg'/'png' exports a copy without changing the document URL. Without 'path': save in place. |
 | `close_document` | ✅ | Close a document, optionally saving it first (save=true needs an existing file location). Targets a SPECIFIC doc by 'index'/'title'/'url' (recommended when several are open — focus alone can close the wrong one); defaults to the active document. |
 | `reload_document` | ✅ | Store, close and reload the active document from disk. THE verification step after shape/macro work: the in-memory model can lie (e.g. form-control shapes are silently dropped by the ODS writer on RTL sheets) — only a reload shows what actually serialized. Reloads with macros enabled. |
 | `set_document_modified` | ✅ | Read the dirty flag and optionally set it: modified=false marks the document saved, true forces it dirty. Returns the resulting state. |
-| `export_document` | ✅ | Store to a path with filter options. format 'pdf' or 'csv'; defaults to the path extension. PDF supports archival (pdfa), ACCESSIBILITY (tagged, pdfua — pair these with set_alt_text or the pictures stay silent), FILLABLE FORMS (form_fields turns Writer form controls into real AcroForm fields a browser can fill and save), and two separate passwords: 'password' locks opening, 'owner_password' restricts what a reader may do (can_print / can_modify / can_copy / can_annotate). |
+| `export_document` | ✅ | Store to a path with filter options. format 'pdf' or 'csv'; defaults to the path extension. PDF supports archival (pdfa), ACCESSIBILITY (tagged, pdfua — pair these with set_alt_text or the pictures stay silent), FILLABLE FORMS (form_fields turns Writer form controls into real AcroForm fields a browser can fill and save), pure-stdlib incremental RTL/font post-processing (lang, viewer_direction, rtl_annots, acroform_font — cannot be combined with password/owner_password), and two separate passwords: 'password' locks opening, 'owner_password' restricts what a reader may do (can_print / can_modify / can_copy / can_annotate). |
 | `document_undo` | ✅ | Undo/redo/clear the active document's undo stack, or just query it (action 'status'). Returns whether undo/redo are possible and the next undo title. |
 | `set_active_document` | ✅ | Focus a specific open document so subsequent reads/writes target it — select by 'title' (substring, case-insensitive), 'url' (substring), or 0-based 'index' over the open docs (see list_documents). Fixes focus-stealing that silently redirects writes to the wrong document. |
-| `convert` | ✅ | Headlessly convert document(s) to another format via LibreOffice filters (docx/xlsx->pdf, odt->docx, ...). Give 'path' (one) or 'paths' (many) + target 'to'; outputs land beside each source or in 'output_dir'. Each file is loaded hidden, stored, and closed — the active document is untouched. |
+| `convert` | ✅ | Headlessly convert document(s) to another format via LibreOffice filters (docx/xlsx->pdf, odt->docx, odt->ott, odp->otp, ...). Give 'path' (one) or 'paths' (many) + target 'to'; outputs land beside each source or in 'output_dir'. Each file is loaded hidden, stored, and closed — the active document is untouched. |
 | `merge` | ✅ | Merge several Writer/text documents into one, in order, with a page break between them; save to 'output'. Text documents only (Calc/PDF merge out of scope). |
 | `list_templates` | ✅ | List document templates under LibreOffice's configured Template paths: [{name, path}] plus the directories scanned. |
 | `create_from_template` | ✅ | Create a new untitled document from a template file (.ott/.ots/...). |

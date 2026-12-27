@@ -54,3 +54,11 @@ the LibreOffice MCP server.
    you need to verify saved XML or round-trip fidelity.
 3. On Windows, capture the live sheet with `lo_screenshot` to visually confirm
    column widths, chart placement, and RTL alignment.
+
+## 5. Agent Feedback & Continuous Improvement
+
+Every agent using this skill or the LibreOffice MCP server **must** contribute
+its candid opinion and document any bugs, friction, missing parameters, schema
+gaps, or improvement ideas encountered while using any tool or part of the MCP.
+Include these notes clearly in your report so the connector can be continuously
+improved.
