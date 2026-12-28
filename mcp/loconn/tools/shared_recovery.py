@@ -2,6 +2,8 @@
 # Copyright (c) 2026 Sanad Arousi
 """Shared tools — recovery."""
 
+import shutil
+
 from ..core import *      # noqa: F401,F403 - shared UNO machinery
 from ..core import (_schema, _STR, _BOOL, _INT, _NUM, _RANGE, _SHEET,
                     _GRID)  # noqa: F401
@@ -115,9 +117,25 @@ def tool_lo_recover(args):
     action = str(args.get("action", "status")).lower()
     # Validate BEFORE connecting: a bad action or a missing confirmation is the
     # caller's mistake and should not depend on an office being reachable.
-    if action not in ("status", "restore", "discard", "set_autosave"):
+    if action not in ("status", "restore", "discard", "set_autosave",
+                      "clear_safe_mode"):
         raise RuntimeError("action must be one of status, restore, discard, "
-                           "set_autosave.")
+                           "set_autosave, clear_safe_mode.")
+    if action == "clear_safe_mode":
+        if _find_safe_mode_window():
+            raise RuntimeError(
+                "A 'LibreOffice (Safe Mode)' dialog is currently open. "
+                "Dismiss it (Continue in Safe Mode or Restart in Normal Mode) "
+                "before clearing the marker.")
+        safe_mode = _detect_safe_mode()
+        cleared = []
+        for marker in safe_mode["markers"]:
+            if os.path.isdir(marker) and not os.path.islink(marker):
+                shutil.rmtree(marker)
+            elif os.path.exists(marker):
+                os.unlink(marker)
+            cleared.append(marker)
+        return {"cleared": cleared, "count": len(cleared)}
     if action == "discard" and not args.get("confirm"):
         raise RuntimeError(
             "Discarding recovery data permanently destroys the unsaved work "
@@ -478,7 +496,7 @@ def tool_lo_health(args):
     if safe_mode["markers"]:
         problems.append("LibreOffice SafeMode marker detected at %s (written "
                         "after repeated crashes). Restart in Normal Mode or "
-                        "remove the marker once stable."
+                        "call lo_recover action='clear_safe_mode' once stable."
                         % ", ".join(safe_mode["markers"]))
 
     recovery = _recovery_state()
@@ -509,8 +527,8 @@ TOOL_DEFS = [
      "description": "Pre-flight check before a risky edit: connection and transport, the call timeout, every open document with whether it has UNSAVED changes and a real file, stale .~lock files left by a crash, pending crash-recovery, and whether AutoSave is on. Returns a 'problems' list and a 'healthy' flag. Call this when something has gone wrong, or before a large/destructive change.",
      "inputSchema": _schema()},
     {"name": "lo_recover",
-     "description": "LibreOffice's crash recovery, driven over UNO instead of the startup dialog. action 'status' (default) reports whether it crashed, what is waiting to be recovered and the AutoSave setting; 'restore' reopens the pending documents; 'discard' permanently destroys that unsaved work and needs confirm=true; 'set_autosave' turns AutoSave on with 'minutes' (0 = off).",
-     "inputSchema": _schema({"action": dict(_STR, enum=["status", "restore", "discard", "set_autosave"]),
+     "description": "LibreOffice's crash recovery, driven over UNO instead of the startup dialog. action 'status' (default) reports whether it crashed, what is waiting to be recovered and the AutoSave setting; 'restore' reopens the pending documents; 'discard' permanently destroys that unsaved work and needs confirm=true; 'set_autosave' turns AutoSave on with 'minutes' (0 = off); 'clear_safe_mode' removes stale SafeMode profile markers when no Safe Mode dialog is open.",
+     "inputSchema": _schema({"action": dict(_STR, enum=["status", "restore", "discard", "set_autosave", "clear_safe_mode"]),
                              "minutes": dict(_INT, description="set_autosave: interval in minutes, 0 to disable"),
                              "confirm": dict(_BOOL, description="discard: required, destroys unsaved work from the crash")})},
     {"name": "document_watch",

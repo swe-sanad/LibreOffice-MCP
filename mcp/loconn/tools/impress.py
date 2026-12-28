@@ -10,7 +10,7 @@ measured on LO 25.2 — see the "Phase 0 findings" in docs/PLAN-IMPRESS-MVP.md.
 import os
 
 from ..core import *      # noqa: F401,F403 - shared UNO machinery
-from ..core import (_schema, _STR, _BOOL, _INT, _NUM)  # noqa: F401
+from ..core import (_schema, _STR, _BOOL, _INT, _NUM, _GRID)  # noqa: F401
 from ..registry import register
 
 
@@ -738,8 +738,7 @@ TOOL_DEFS = [
      "description": "Insert a table on slide 'slide' (1-based). Give 'rows'+'cols', or a 'data' grid (list of rows) to size and fill it in one call. Position/size in millimetres.",
      "inputSchema": _schema({"slide": _INT,
                              "rows": _INT, "cols": _INT,
-                             "data": {"type": "array", "items": {"type": "array"},
-                                      "description": "rows of cell values"},
+                             "data": dict(_GRID, description="rows of cell values"),
                              "x_mm": _NUM, "y_mm": _NUM,
                              "width_mm": _NUM, "height_mm": _NUM},
                             ["slide"])},
@@ -747,8 +746,7 @@ TOOL_DEFS = [
      "description": "Insert a data chart on slide 'slide' (1-based). 'chart_type': column, bar, line, area, pie. 'data' is a grid whose first row is the series headers and first column is the category labels (e.g. [['','2023','2024'],['APAC',10,14],['EMEA',8,9]]). Optional 'title'. Position/size in millimetres.",
      "inputSchema": _schema({"slide": _INT,
                              "chart_type": dict(_STR, enum=sorted(_CHART_DIAGRAMS)),
-                             "data": {"type": "array", "items": {"type": "array"},
-                                      "description": "grid: row 0 = series headers, col 0 = category labels"},
+                             "data": dict(_GRID, description="grid: row 0 = series headers, col 0 = category labels"),
                              "title": _STR,
                              "x_mm": _NUM, "y_mm": _NUM,
                              "width_mm": _NUM, "height_mm": _NUM},

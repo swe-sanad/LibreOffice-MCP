@@ -342,6 +342,28 @@ class SafeModeDetectionTest(unittest.TestCase):
             self.assertFalse(report["safe_mode_dialog"])
             self.assertTrue(report["healthy"])
 
+    def test_lo_recover_clear_safe_mode_removes_marker_and_refuses_if_dialog_open(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            user_dir = pathlib.Path(tmp) / "LibreOffice" / "4" / "user"
+            user_dir.mkdir(parents=True)
+            marker = user_dir / "SafeMode"
+            marker.write_text("", encoding="utf-8")
+
+            fake_state = {"transport": "pipe", "smgr": None, "ctx": None, "desktop": object()}
+            with mock.patch.dict(shared_recovery._state, fake_state, clear=False), \
+                 mock.patch.dict(os.environ, {"APPDATA": tmp}, clear=False):
+                with mock.patch.object(shared_recovery, "_find_safe_mode_window", return_value=True):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        shared_recovery.tool_lo_recover({"action": "clear_safe_mode"})
+                    self.assertIn("Safe Mode", str(ctx.exception))
+                    self.assertTrue(marker.exists())
+
+                with mock.patch.object(shared_recovery, "_find_safe_mode_window", return_value=False):
+                    res = shared_recovery.tool_lo_recover({"action": "clear_safe_mode"})
+                    self.assertEqual(res["count"], 1)
+                    self.assertEqual(res["cleared"], [os.path.normpath(str(marker))])
+                    self.assertFalse(marker.exists())
+
     def test_error_messages_mention_safe_mode_and_module_line_caps(self):
         core_src = (ROOT / "mcp" / "loconn" / "core.py").read_text(encoding="utf-8")
         rec_src = (ROOT / "mcp" / "loconn" / "tools" / "shared_recovery.py").read_text(encoding="utf-8")

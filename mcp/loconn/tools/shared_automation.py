@@ -591,7 +591,7 @@ TOOL_DEFS = [
     {"name": "run_macro",
      "description": "Invoke a macro in the active document and return its result. 'name' is 'Library.Module.Sub' (document Basic), 'Module.Sub' (Standard library), or a full vnd.sun.star.script: URI.",
      "inputSchema": _schema({"name": dict(_STR, description="e.g. 'KahataynForms.Engine.RefreshView'"),
-                             "args": {"type": "array", "description": "positional arguments"}},
+                             "args": {"type": "array", "items": {}, "description": "positional arguments"}},
                             ["name"])},
     {"name": "basic_module",
      "description": "Manage the active document's embedded Basic: action 'list' (libraries + modules with sizes), 'get' (module source), 'set' (create/replace module source). After 'set', invoke a no-op Sub via run_macro as a compile check — one syntax error silently disables the whole module.",

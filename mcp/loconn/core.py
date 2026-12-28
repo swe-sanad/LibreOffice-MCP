@@ -917,7 +917,9 @@ _INT = {"type": "integer"}
 _NUM = {"type": "number"}
 _RANGE = dict(_STR, description="A1 notation, e.g. 'A1:C10'")
 _SHEET = {"description": "sheet name or 0-based index; omit for the active sheet"}
-_GRID = {"type": "array", "items": {"type": "array"},
+_GRID = {"type": "array",
+         "items": {"type": "array",
+                   "items": {"type": ["string", "number", "boolean", "null"]}},
          "description": "rows of cell values (strings or numbers)"}
 
 

@@ -897,6 +897,7 @@ TOOL_DEFS = [
                              "encoding": dict(_STR, description="file encoding (default utf-8, BOM tolerated)"),
                              "max_rows": dict(_INT, description="import at most this many rows (0 = all)"),
                              "text_columns": {"type": "array",
+                                              "items": {"type": ["string", "integer"]},
                                               "description": "columns to force as text without numeric coercion (0-based index, sheet column letter, or row-0 header name)"}},
                             ["path"])},
 ]

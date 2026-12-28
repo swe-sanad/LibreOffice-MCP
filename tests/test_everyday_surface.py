@@ -653,5 +653,27 @@ class DrawRegistryTest(unittest.TestCase):
         self.assertEqual(_shared_lifecycle._FACTORY_URLS["draw"], "private:factory/sdraw")
 
 
+class ArraySchemaCompletenessTest(unittest.TestCase):
+    def test_all_array_schemas_define_items(self):
+        """Every array schema (including nested 2-D grids) must define 'items'."""
+        missing = []
+
+        def _walk(node, path):
+            if not isinstance(node, dict):
+                return
+            if node.get("type") == "array":
+                if "items" not in node:
+                    missing.append(path)
+                else:
+                    _walk(node["items"], path + ".items")
+            for key, sub in node.get("properties", {}).items():
+                _walk(sub, f"{path}.{key}")
+
+        for tool in m.TOOL_DEFS:
+            _walk(tool.get("inputSchema", {}), tool["name"])
+
+        self.assertEqual(missing, [], f"Array schemas missing 'items': {missing}")
+
+
 if __name__ == "__main__":
     unittest.main()
