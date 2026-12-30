@@ -675,5 +675,14 @@ class ArraySchemaCompletenessTest(unittest.TestCase):
         self.assertEqual(missing, [], f"Array schemas missing 'items': {missing}")
 
 
+class BridgeLayoutTest(unittest.TestCase):
+    def test_core_src_dir_contains_uno_bridge_dependencies(self):
+        """loconn.core._SRC must contain uno_bridge.py and its action modules."""
+        from loconn import core
+        for name in ("uno_bridge.py", "calc_actions.py", "writer_actions.py"):
+            self.assertTrue(os.path.isfile(os.path.join(core._SRC, name)),
+                            f"Missing {name} in core._SRC ({core._SRC})")
+
+
 if __name__ == "__main__":
     unittest.main()
