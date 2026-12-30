@@ -23,7 +23,7 @@ A Job (`src/agent_acceptor.py`, bound in `ext/Jobs.xcu` to `OnStartApp` +
 (`lo-claude-<user>`) from *inside* the office process, wired via `BridgeFactory` —
 exactly what `--accept` does, minus the command line. The MCP server connects
 **pipe → socket → auto-launch** (`src/uno_bridge.connect_pipe`, `_connect` in
-`mcp/libreoffice_mcp.py`; `lo_status` reports the transport).
+`mcp/loconn/core.py`; `lo_status` reports the transport).
 
 Proven end to end: a flag-less GUI office is reachable over the pipe
 (`scripts/run_acceptor_test.ps1`), the acceptor does **not** keep the office alive
@@ -54,8 +54,8 @@ endpoint** — essentially Rung 1 living in core with a real UI:
 1. **RFC first, code second.** Post the proposal to the developer list
    (`libreoffice@lists.freedesktop.org`) and bring it to an **ESC call**
    (Engineering Steering Committee, weekly). Reference this repo as the working
-   prototype with real-world usage — a working MCP server with 161 tools and a
-   production workbook built through it is strong evidence.
+   prototype with real-world usage — a working MCP server with 226 tools and
+   production workbooks/documents built through it is strong evidence.
 2. **Start with the smallest reviewable patch**: the Options toggle + in-process
    acceptor (Rung 1's logic in `desktop/`/`sfx2/`, C++). Submit via
    **gerrit.libreoffice.org** (create account, `logerrit` setup, one logical

@@ -1,6 +1,6 @@
 # LibreOffice Connector
 
-Drive a local **LibreOffice** installation directly from your AI agent over the UNO API — **222 MCP tools** covering **Calc**, **Writer**, **Impress**, **Draw**, embedded Basic macros, XML inspection, real window screenshots, and a raw UNO escape hatch.
+Drive a local **LibreOffice** installation directly from your AI agent over the UNO API — **226 MCP tools** covering **Calc**, **Writer**, **Impress**, **Draw**, zero-dependency PDF post-processing/inspection/page rendering, embedded Basic/Python macros, XML inspection, real window screenshots, and a raw UNO escape hatch.
 
 ## Prerequisites
 
@@ -22,26 +22,26 @@ When an MCP tool runs, the server connects automatically in order:
 
 ### MCP Server (`lo`)
 
-222 tools across six families (full catalog in [`docs/MCP-TOOLS.md`](https://github.com/swe-sanad/LibreOffice-Claude-Connector/blob/master/docs/MCP-TOOLS.md)):
+All **226 tools** are advertised directly by default across five families (full catalog in [`docs/MCP-TOOLS.md`](https://github.com/swe-sanad/LibreOffice-MCP/blob/master/docs/MCP-TOOLS.md)):
 
-* **Calc:** cell/range reads & writes, formulas, formatting, conditional formatting, data validation, pivot tables, subtotals, sparklines, charts, shapes, RTL/sheet properties, and statistics.
-* **Writer:** headings, paragraphs, styles, tables, headers/footers, TOC, bookmarks, footnotes, comments, track changes, redaction, and PDF/DOCX export.
-* **Impress:** slides, layouts, titles/bullets, speaker notes, shapes, tables, charts, transitions, per-object animations, and slide export.
-* **Draw:** pages, shapes, text boxes, images, and connectors.
-* **Automation & Diagnostics:** embedded Basic macro management (`basic_module`, `run_macro`), `lo_screenshot` (actual window capture on Windows), `reload_document` serialization checks, `inspect_ods`, `batch`, `dispatch`, and `uno_exec`.
+* **Calc (79 tools):** cell/range reads & writes, one-shot `calc_write_table`, formulas (locale-safe), formatting & RTL/CTL defaults, conditional formatting, data validation, CSV import with E.164 phone/text-column preservation, print setup, pivot tables, subtotals, sparklines, charts, shapes, sheet properties, and statistics.
+* **Writer (70 tools):** one-shot `writer_build_document`, in-place paragraph editing & inline markup, styles, one-shot styled tables, headers/footers, TOC, bookmarks, footnotes, comments, track changes, redaction, layout-quality `writer_page_map`, RTL/CTL text direction, and PDF/DOCX/template export.
+* **Impress (19 tools):** slides, layouts, titles/bullets, speaker notes, shapes, tables, charts, transitions, per-object animations, slideshow control, and per-slide PNG/SVG export.
+* **Draw (7 tools):** pages, shapes, text boxes, images, and connectors.
+* **Shared, PDF & Diagnostics (51 tools):** pure-stdlib PDF post-processing (`lang`, `viewer_direction`, `rtl_annots`, `acroform_font`), structural PDF audit (`inspect_pdf` with assertions), per-page PDF rendering (`render_pdf_pages`), Writer/Calc form controls, embedded Basic & Python macros, `lo_screenshot` (actual window capture on Windows), `lo_health` / `lo_recover` (Safe Mode diagnostics & cleanup), `checkpoint_document`, `reload_document`, `inspect_ods`, `batch(compact=true)`, `dispatch`, and `uno_exec`.
 
 ### Bundled Skills
 
-* **`/libreoffice-documents`** — Structured workflows for creating, styling, exporting, and visually verifying Writer, Impress, and Draw documents.
-* **`/libreoffice-spreadsheets`** — End-to-end Calc workflows for formulas, formatting, charts, pivot tables, macros, and verification.
+* **`/libreoffice-documents`** — Structured workflows for creating, styling, exporting, and deterministically verifying Writer, Impress, and Draw documents.
+* **`/libreoffice-spreadsheets`** — End-to-end Calc workflows for formulas, one-shot tables, formatting, charts, pivot tables, macros, and verification.
 
 ## Platform & Surface Notes
 
 * **Windows:** Full support including `lo_screenshot`.
-* **macOS & Linux:** Full UNO automation support (all tools except Windows-specific `lo_screenshot`).
+* **macOS & Linux:** Full UNO automation support and cross-platform PDF rendering (`render_pdf_pages`); all tools except Windows-specific `lo_screenshot`.
 * **Local-only:** Requires a local LibreOffice installation (available on Antigravity App, CLI, and IDE extensions; not supported in headless Remote Agents).
 
 ## Privacy & Security
 
 * **100% local:** Communicates only with your local LibreOffice instance over localhost UNO. Makes **zero network calls** and collects **no telemetry**.
-* **Privacy policy:** [`docs/PRIVACY.md`](https://github.com/swe-sanad/LibreOffice-Claude-Connector/blob/master/docs/PRIVACY.md)
+* **Privacy policy:** [`docs/PRIVACY.md`](https://github.com/swe-sanad/LibreOffice-MCP/blob/master/docs/PRIVACY.md)

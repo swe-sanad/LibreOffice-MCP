@@ -1,160 +1,96 @@
-# LibreOffice MCP server
+# LibreOffice MCP Server
 
-The **inverse** of the `.oxt` extension. Instead of embedding Claude *inside*
-LibreOffice, this lets an external MCP client — **Claude Code**, Claude Desktop,
-or Cowork — reach *into* a running LibreOffice and drive it as a tool, the same
-way Claude uses the Figma or Chrome MCP servers.
+The **inverse** of the `.oxt` extension. Instead of embedding AI actions *inside*
+LibreOffice, this lets any MCP client — **Claude Code**, **Claude Desktop**,
+**Google Antigravity**, **GitHub Copilot (VS Code)**, **Codex**, **Cursor**, or
+**Windsurf** — reach *into* a running (or auto-launched) LibreOffice and drive it
+live over UNO.
 
-- `libreoffice_mcp.py` — the server. Standard-library only (implements MCP's
-  JSON-RPC-over-stdio by hand), runs under LibreOffice's **bundled Python** so it
-  has the `uno` module, and reuses the proven UNO helpers in `../src/uno_bridge.py`.
-- `test_mcp_protocol.py` — protocol smoke test (no LibreOffice needed).
-- Live tool tests: `../tests/integration/test_mcp_tools.py` (core) and
-  `../tests/integration/test_mcp_tools_extended.py` (full 37-tool sweep).
+## Package layout
 
-## Tools (137)
+- [`libreoffice_mcp.py`](libreoffice_mcp.py) — thin MCP JSON-RPC 2.0 protocol
+  layer over stdio (stdlib only; handles `initialize`, `prompts/*`, `tools/list`,
+  `tools/call`, `ping`). Runs under LibreOffice's **bundled Python** so `uno`
+  works without third-party dependencies.
+- [`loconn/`](loconn/) — the server implementation package:
+  - `registry.py` — single-site `register()` with import-time schema/handler parity
+    checks and automatic `FEEDBACK_NOTE` injection.
+  - `core.py` — pipe → socket → auto-launch connect ladder, document selection,
+    `_lock_controllers`, `_close_doc_safe`, undo grouping, structured error
+    classification, and call timeouts.
+  - `pdf_rw.py` & `pdf_post.py` — pure-stdlib PDF reader/writer, incremental
+    updater, and TrueType font embedder.
+  - `tools/` — **17 modular tool files** registering **226 tools** (all **226
+    advertised by default**).
+- [`test_mcp_protocol.py`](test_mcp_protocol.py) — offline protocol & schema
+  smoke test (no LibreOffice needed).
+- [`test_reconnect.py`](test_reconnect.py) — offline UNO reconnect test.
 
-**Status & selection**
+## Tool families (226 tools)
 
-| Tool | What it does |
-|---|---|
-| `lo_status` / `list_documents` | Check the connection; list open documents (title, type, url) |
-| `get_current_selection` | The active selection — a Calc range (with data) or selected Writer text |
+The complete, auto-generated table of every tool lives in
+[`docs/MCP-TOOLS.md`](../docs/MCP-TOOLS.md) (regenerated from the live registry
+via `python scripts/gen_mcp_tools_doc.py`). `dispatch` also offers `tool='list'`
+(compact grouped catalog) and `tool='describe'` (side-effect-free schema lookup).
 
-**Document lifecycle**
+| Family | Count | Highlights |
+|---|---:|---|
+| **Calc** (`calc_*`) | 79 | One-shot `calc_write_table`, ranges, locale-safe formulas, CSV import (E.164 `+` phones + `text_columns`), formatting & RTL/CTL defaults (`calc_set_document_defaults`), `calc_set_print_setup`, conditional formats & color scales, validation, charts, pivot tables, subtotals, sparklines, shapes, statistics |
+| **Writer** (`writer_*`) | 70 | One-shot `writer_build_document`, in-place paragraph editing with inline markup (`**bold**`, `*italic*`, `[label](url)`), styles, one-shot styled tables, headers/footers, TOC, bookmarks, footnotes, comments, track changes, redaction, `writer_page_map` (fill % + orphan/spillover warnings), RTL direction |
+| **Shared, PDF & Diagnostics** | 51 | Document lifecycle & templates (17 formats), `export_document` (inline `verify=true` + pure-stdlib RTL PDF post-processing: `lang`, `viewer_direction`, `rtl_annots`, `acroform_font`), `inspect_pdf` (declarative assertions), `render_pdf_pages` (cross-platform PNG/JPG/SVG), Writer/Calc form controls, Basic & Python macros, `checkpoint_document`, `reload_document`, `inspect_ods`, `lo_health`, `lo_recover` (incl. `clear_safe_mode`), `lo_screenshot`, `batch(compact=true)`, `dispatch`, `uno_exec` |
+| **Impress** (`impress_*`) | 19 | Slides, layouts, titles, bullet levels, speaker notes, images, shapes, tables, charts, backgrounds, transitions, per-object animations, slideshow control, per-slide PNG/SVG export |
+| **Draw** (`draw_*`) | 7 | Pages, shapes, text boxes, images, connectors |
 
-| Tool | What it does |
-|---|---|
-| `create_document` | New empty `calc` or `writer` document |
-| `open_document` | Open a file (ods/xlsx/csv/odt/docx/…) |
-| `save_document` | Save in place, save-as (ods/xlsx/csv/odt/docx/txt), or export a PDF copy |
-| `close_document` | Close the active document (optionally saving first) |
+**Not yet covered:** LibreOffice Base (`base_*`) and Streamable-HTTP/SSE transport
+(tracked in [`TODO.md`](../TODO.md)).
 
-**Calc — data**
+## Connection model (zero ceremony)
 
-| Tool | What it does |
-|---|---|
-| `calc_read_range` | Read a range (`A1:C10`) as a 2-D array of values |
-| `calc_write_range` | Write a 2-D array into a range (dimensions must match) |
-| `calc_get_formulas` / `calc_set_formulas` | Read/write formulas (`=SUM(A1:A3)`) instead of values |
-| `calc_clear_range` | Clear contents (optionally formatting too) |
-| `calc_copy_range` | Copy a range (values + formulas + formatting) to a target cell/sheet |
-| `calc_find_replace` | Find & replace across one sheet or all sheets |
-| `calc_get_used_range` | The used area of a sheet (A1 range, size, optionally the data) |
-| `calc_insert_rows` / `calc_delete_rows` | Insert/delete rows at an index |
-| `calc_insert_columns` / `calc_delete_columns` | Insert/delete columns at an index |
+The server connects lazily on the first tool call (`initialize` and `tools/list`
+work with no office running) using a 3-step ladder:
 
-**Calc — sheets & presentation**
+1. **Named pipe** (`lo-claude-<user>`) — opened automatically if you installed
+   the `.oxt` agent-acceptor extension; reaches an already-open GUI LibreOffice
+   with no flags and no TCP port.
+2. **Loopback UNO socket** (`localhost:<LO_UNO_PORT>`, default `2002`).
+3. **Auto-launch** — if nothing is listening, the server launches LibreOffice
+   automatically with `--accept=socket,host=localhost,port=2002;urp;`
+   (`LO_AUTOSTART=0` disables; `LO_HEADLESS=1` launches headless; `LO_SOFFICE`
+   pins the binary).
 
-| Tool | What it does |
-|---|---|
-| `calc_list_sheets` / `calc_add_sheet` / `calc_delete_sheet` / `calc_rename_sheet` | Sheet management |
-| `calc_format_range` | Bold/italic/underline, font, colors, wrap, alignment, number format, auto-fit |
-| `calc_merge_cells` | Merge / unmerge a range |
-| `calc_create_chart` | Embedded chart (column, bar, line, pie, area, scatter) |
-| `calc_select_range` | Highlight a range in the GUI for the user |
+Manual socket launch (`scripts/start_office_socket.ps1`) is only needed if you
+disable auto-launch and haven't installed the `.oxt`.
 
-**Calc — conditional formatting & comments**
+## Quick setup
 
-| Tool | What it does |
-|---|---|
-| `calc_add_conditional_format` | Highlight cells meeting a condition (`>`,`<`,`between`,`formula`,…) with a color/bold style |
-| `calc_clear_conditional_formats` | Remove all conditional formats from a range |
-| `calc_add_comment` | Add/replace a cell comment (annotation) |
-| `calc_get_comments` | List cell comments (one sheet or all): `[{sheet, cell, author, text}]` |
-| `calc_set_borders` | Draw a full grid (or outline-only) border around a range — table styling |
+- **Google Antigravity:** `agy plugin install swe-sanad/LibreOffice-MCP`
+- **Claude Code:**
+  ```text
+  /plugin marketplace add swe-sanad/LibreOffice-MCP
+  /plugin install libreoffice-connector@libreoffice-connector-marketplace
+  ```
+- **Claude Desktop:** download `libreoffice-connector-<version>.mcpb` from
+  [GitHub Releases](https://github.com/swe-sanad/LibreOffice-MCP/releases/latest)
+  and open it in **Settings ▸ Extensions**.
+- **VS Code / GitHub Copilot:** open this repo; `.vscode/mcp.json` registers
+  `libreoffice` automatically via `node ${workspaceFolder}/mcpb/index.js`.
+- **Manual / other MCP clients (Codex, Cursor, Windsurf):** use the
+  cross-platform launcher (`node <repo>/mcpb/index.js`, which auto-detects
+  LibreOffice's bundled Python) or point directly at LibreOffice's Python +
+  `<repo>/mcp/libreoffice_mcp.py`. See [`docs/CROSS-AGENT.md`](../docs/CROSS-AGENT.md).
 
-**Writer**
-
-| Tool | What it does |
-|---|---|
-| `writer_get_text` | Full body text of the active document |
-| `writer_replace_selection` | Replace the selection (or insert at the caret) |
-| `writer_append_text` | Append text at the end (`\n` = paragraph break) |
-| `writer_insert_heading` | Append a Heading 1–6 paragraph |
-| `writer_find_replace` | Find & replace across the document |
-| `writer_format_text` | Apply character formatting to every match of a search |
-| `writer_insert_table` | Insert a table, optionally pre-filled with data |
-| `writer_insert_image` | Insert an image file (sized in mm) |
-| `writer_insert_page_break` | Page break at the end |
-| `writer_get_outline` | The document's headings as `[{level, text}]` |
-
-**Writer — comments & conditional sections**
-
-| Tool | What it does |
-|---|---|
-| `writer_add_comment` | Add a comment, anchored to a searched string / the selection / the end |
-| `writer_get_comments` | List comments: `[{author, text, anchor, resolved}]` |
-| `writer_add_conditional_section` | Writer's analog of conditional formatting: a named text section hidden by a condition (evaluated by Writer's layout) or by `visible=false` |
-
-**Writer — paragraph / page / table styling**
-
-| Tool | What it does |
-|---|---|
-| `writer_format_paragraph` | Alignment, line spacing, space above/below, indents, or a named paragraph style — on matched paragraphs or all |
-| `writer_set_page_style` | Paper size (A4/Letter/…/custom mm), orientation, margins (mm), column count |
-| `writer_set_header_footer` | Enable/disable and set the header or footer text |
-| `writer_format_table` | Grid border (pt + color) and header-row styling (bold, background, font color) |
-
-**Form controls (Calc + Writer)**
-
-| Tool | What it does |
-|---|---|
-| `insert_form_control` | Insert a **button**, **checkbox**, **text field**, **label**, or **dropdown list box** (position/size in mm; buttons can open a URL/dispatch command) |
-
-Not yet covered: pivot tables (UNO DataPilot), Impress/Draw, track-changes,
-Calc data-bar/color-scale/icon-set conditional formats (only value/formula
-conditions are supported). Ask if you need one of these next.
-
-## Use it from Claude Code
-
-**1. Start LibreOffice with a UNO socket** (fully close it first — it's
-single-instance, so a second launch won't open the socket):
+## Testing
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start_office_socket.ps1
-# → LibreOffice opens listening on localhost:2002
+# Offline protocol + schema test (no LibreOffice needed)
+& "C:\Program Files\LibreOffice\program\python.exe" mcp\test_mcp_protocol.py
+
+# Full offline unit suite
+& "C:\Program Files\LibreOffice\program\python.exe" -m unittest discover -s tests -p "test_*.py" -v
+
+# Live UNO integration suites (isolated headless profile)
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_mcp_tools.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_writer_inplace_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_rtl_forms_and_pdf_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_perf_and_pdf_benchmark.py
 ```
-
-**2. Register the server** with Claude Code (one command):
-
-```bash
-claude mcp add libreoffice --env LO_UNO_PORT=2002 -- \
-  "C:/Program Files/LibreOffice/program/python.exe" \
-  "E:/SWE-Pioneers/LibreOffice-Claude-Connector/mcp/libreoffice_mcp.py"
-```
-
-…or add a project-scoped `.mcp.json` in the repo root (Claude Code will ask you
-to approve it on next start):
-
-```json
-{
-  "mcpServers": {
-    "libreoffice": {
-      "command": "C:\\Program Files\\LibreOffice\\program\\python.exe",
-      "args": ["E:\\SWE-Pioneers\\LibreOffice-Claude-Connector\\mcp\\libreoffice_mcp.py"],
-      "env": { "LO_UNO_PORT": "2002" }
-    }
-  }
-}
-```
-
-**3. Then just ask Claude Code** — e.g. "read A1:C20 of the open sheet and write
-a summary into E1", or "replace my Writer selection with a formal version". The
-server operates on whatever document is active in that LibreOffice session.
-
-### GitHub Copilot / VS Code
-
-If you are using GitHub Copilot in VS Code, this repo includes a workspace MCP
-configuration at `.vscode/mcp.json` that registers the server as `libreoffice` via
-`mcpb/index.js`. Open the workspace in VS Code and Copilot can discover the server
-without separate manual setup.
-
-## Notes
-
-- The server contacts LibreOffice lazily: `initialize`/`tools/list` work with no
-  office running; a tool call fails cleanly until LibreOffice is up on the socket.
-- `LO_UNO_PORT` (default `2002`) must match the port LibreOffice was started with.
-- Runs under **LibreOffice's** `python.exe` (for `uno`) — not system Python.
-- Claude Desktop / Cowork: no one-click directory entry exists, but they accept
-  custom MCP servers via config; the same command/args apply.

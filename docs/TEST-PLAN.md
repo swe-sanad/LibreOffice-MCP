@@ -1,11 +1,14 @@
-# Test Plan / QA Handoff — LibreOffice ↔ Claude Connector
+# Test Plan / QA Handoff — LibreOffice MCP
 
 A self-contained checklist for an agent (or human) to verify the whole project on
 a Windows machine with LibreOffice installed. Two deliverables are covered:
 
-1. **The `.oxt` extension** — embeds Claude into Calc & Writer (menu / toolbar /
-   Tools-Add-Ons / sidebar).
-2. **The MCP server** — lets Claude Code / Cowork drive LibreOffice as a tool.
+1. **The MCP server** (`mcp/` + `mcpb/` + `.antigravity-plugin/` + `.claude-plugin/`)
+   — lets any MCP client drive LibreOffice across **226 tools** (Calc, Writer,
+   Impress, Draw, PDF inspection/rendering, macros, diagnostics).
+2. **The `.oxt` extension** (`src/` + `ext/`) — embeds AI actions into Calc &
+   Writer (menu / toolbar / Tools ▸ Add-Ons / Sidebar) plus the startup
+   named-pipe agent-acceptor.
 
 > Nothing here is destructive to the user's documents, **except** that some steps
 > ask you to restart LibreOffice — make sure the user has saved their work first,
@@ -15,214 +18,168 @@ a Windows machine with LibreOffice installed. Two deliverables are covered:
 
 ## 0. Environment & prerequisites
 
-| Thing | Value on the reference machine |
+| Thing | Typical Windows location |
 |---|---|
-| Repo root | `E:\SWE-Pioneers\LibreOffice-Claude-Connector` |
-| LibreOffice | 25.2.3.2, `C:\Program Files\LibreOffice\program\` |
-| Bundled Python | 3.10.17 → `C:\Program Files\LibreOffice\program\python.exe` |
+| Repo root | `<repo>` (cloned from `https://github.com/swe-sanad/LibreOffice-MCP`) |
+| LibreOffice | 24.8+ (verified on 25.2.3.2 & 26.2.6.3), `C:\Program Files\LibreOffice\program\` |
+| Bundled Python | `C:\Program Files\LibreOffice\program\python.exe` |
 | `unopkg` | `C:\Program Files\LibreOffice\program\unopkg.com` |
-| API key (for LIVE tests only) | env var `ANTHROPIC_API_KEY` (not required for most tests) |
+| API key (for LIVE `.oxt` API tests only) | env var `ANTHROPIC_API_KEY` (not required for MCP or offline tests) |
 
 Run all commands from the **repo root** in **PowerShell**. Adjust paths if
-LibreOffice is installed elsewhere (`(Get-Command soffice).Source` won't help —
-find `soffice.exe` under `Program Files`).
+LibreOffice is installed elsewhere.
 
 Which tests need an API key?
-- **No key needed:** offline unit tests, all UNO integration tests, MCP protocol +
-  tool tests, install-and-verify. (These use mocks / stub transforms / a fake key.)
+- **No key needed:** offline unit tests, MCP protocol test, `.mcpb` bundle test,
+  all UNO integration tests, `install_and_verify.ps1`, `run_acceptor_test.ps1`.
 - **Key needed:** `scripts/spike_http.py`, `tests/integration/test_calc_end_to_end.py`,
-  and the manual live "Transform" in the GUI.
+  and a manual live "Transform" in the GUI (unless using local Ollama).
 
 ---
 
 ## 1. Automated tests (no API key, no GUI)
 
-### 1a. Offline unit suite — expect **83 passing**
+### 1a. Offline unit suite
 ```powershell
 & "C:\Program Files\LibreOffice\program\python.exe" -m unittest discover -s tests -p "test_*.py" -v
 ```
-PASS = `Ran 83 tests ... OK`. Covers the Claude client, Calc/Writer transform logic,
-config, and the DPAPI keystore (real encrypt/decrypt round-trip on Windows).
+Covers the Claude & OpenAI-compatible clients, Calc/Writer transform logic,
+config + Windows DPAPI keystore round-trip, tool registry & schema parity,
+global-name resolution, form controls, pure-stdlib PDF post-processing &
+inspection, Safe Mode / `_close_doc_safe`, agent feedback directives, and doc
+sync guards.
 
 ### 1b. MCP protocol smoke test (no office)
 ```powershell
 & "C:\Program Files\LibreOffice\program\python.exe" mcp\test_mcp_protocol.py
 ```
-PASS = `MCP handshake ok; tools/list has 161 tools (...); ping ok.`
+PASS = `MCP handshake ok; tools/list has 226 tools (...); prompts ok; ping ok.`
 
-### 1c. Real-LibreOffice integration tests (headless, isolated profile)
-Each spins up its own throwaway headless LibreOffice, runs, and tears down. Run
-them **one at a time** (each takes ~30–120 s; first boot of a fresh profile can be
-slow). Expect `EXIT: 0` and `... CHECKS PASSED` for each.
+### 1c. Bundle build & simulation (`.oxt` + `.mcpb`)
+```powershell
+python scripts\build_oxt.py
+python scripts\build_mcpb.py
+python scripts\test_mcpb_bundle.py
+python scripts\test_mcpb_bundle.py --live
+```
+Verifies the `.mcpb` extracts cleanly, `node index.js` discovers LibreOffice's
+bundled Python, advertises all 226 tools, embeds the `.oxt`, and connects to
+LibreOffice (`--live`).
+
+### 1d. Real-LibreOffice UNO integration tests (headless, isolated profile)
+Each spins up its own throwaway headless LibreOffice (isolated via
+`$env:UserInstallation` and `LO_UNO_PIPE=0`), runs, and tears down. Run them
+**one at a time** (each takes ~15–120 s). Expect `EXIT: 0` for each:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_calc_uno.py
 powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_writer_uno.py
+powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_writer_inplace_uno.py
+powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_impress_uno.py
+powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_draw_uno.py
+powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_rtl_forms_and_pdf_uno.py
+powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_perf_and_pdf_benchmark.py
 powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_mcp_tools.py
-powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_mcp_tools_extended.py
 powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\demo_mcp_client.py
 ```
-- `test_calc_uno` — read/select/write a range; None→"" coercion.
-- `test_writer_uno` — read selection, replace, multi-paragraph, insert-at-caret.
-- `test_mcp_tools` — the core MCP tool functions drive Calc (read/write/status).
-- `test_mcp_tools_extended` — the full 161-tool set: document lifecycle
-  (create/open/save-as xlsx+docx/PDF export/close), Calc formulas, structure
-  (insert/delete rows+columns, copy, clear, find&replace, used range), sheets,
-  formatting, merge, charts, selection, conditional formatting, cell comments,
-  **range borders**; Writer headings/outline, append, find&replace,
-  format-matches, tables, images, page breaks, comments, conditional sections,
-  **paragraph styling, page styling (size/orientation/margins/columns),
-  header/footer, table formatting**; and **form controls** (button/checkbox/…)
-  in both Calc and Writer.
-- `demo_mcp_client` — acts as an MCP client and drives LibreOffice via `tools/call`
-  (reads A1:A3, writes B1:B3). Prints the JSON-RPC round-trip.
+- `test_calc_uno` / `test_writer_uno` — core `uno_bridge` selection & edit paths.
+- `test_writer_inplace_uno` — in-place Writer editing, inline markup, `writer_page_map`.
+- `test_impress_uno` — 19 Impress tools (slides, layouts, bullets, notes, tables, charts, transitions, animations, PDF & PNG/SVG export).
+- `test_draw_uno` — 7 Draw tools (pages, shapes, text boxes, images, connectors).
+- `test_rtl_forms_and_pdf_uno` — Writer table-cell `AS_CHARACTER` form controls, `.ott` save, Arabic PDF `/Lang` + `/R2L` + RTL `/Annots` + `/AcroForm` font embedding, `_close_doc_safe`.
+- `test_perf_and_pdf_benchmark` — `writer_build_document`, `calc_write_table`, `batch(compact=true)`, `inspect_pdf`, `render_pdf_pages`, and UNO timing benchmarks.
+- `test_mcp_tools` / `demo_mcp_client` — core MCP JSON-RPC round-trip against live LibreOffice.
 
-### 1d. Extension build + install + registration (isolated profile)
+### 1e. Extension build + install + registration + named-pipe acceptor (isolated profile)
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install_and_verify.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run_acceptor_test.ps1
 ```
-This builds the `.oxt`, installs into an isolated profile, does a **warm-up boot**
-(extensions activate on the *next* start), then a test boot. PASS output includes:
-```
-dispatch Transform  -> RESOLVED
-dispatch Settings   -> RESOLVED
-sidebar factory   -> INSTANTIATED
-```
-Meaning: the ProtocolHandler + the sidebar panel factory both load and register.
-(It does **not** prove the sidebar *renders* — that's the manual check in §2.)
+`install_and_verify.ps1` builds the `.oxt`, installs into an isolated profile,
+performs a warm-up boot, and confirms `Transform`, `Settings`, and the Sidebar
+factory resolve. `run_acceptor_test.ps1` verifies flag-free named-pipe connect
+and clean office self-exit.
 
 ---
 
 ## 2. Extension — manual GUI checks (needs a human looking at the screen)
 
-The extension is already installed in the user's **real** profile. To make changes
-visible you must fully restart LibreOffice.
-
-**Restart:** close all LibreOffice windows **and** exit the tray Quickstarter
-(right-click the tray icon → Exit). Then reopen LibreOffice.
+After installing `dist/claude-connector-<version>.oxt`, fully restart
+LibreOffice (close all windows **and** exit any tray Quickstarter).
 
 Checklist (open a Calc sheet, then a Writer doc):
 
-- [ ] **Menu bar** shows a top-level **Claude** menu with *Transform Selection with
-      Claude…* and *Settings…*.
-- [ ] **Tools ▸ Add-Ons** shows the same two entries.
+- [ ] **Menu bar** shows a top-level **Claude** menu with Transform, quick actions
+      (Summarize, Translate, Fix Grammar & Spelling, Generate Formula, Explain
+      Range), and *Settings…*.
+- [ ] **Tools ▸ Add-Ons** shows the same entries.
 - [ ] A **toolbar button** is present.
-- [ ] **Sidebar**: the right-edge vertical icon strip (Properties/Styles/Gallery/…)
-      has a **Claude** icon. Click it → a **Claude** deck opens with a panel
-      containing **Transform Selection with Claude** and **Settings…** buttons.
-      *(If the icon/panel is missing or blank, that's the known unverified bit —
-      report it; a remove+re-add of the extension + restart clears stale config.)*
-- [ ] **Claude ▸ Settings…** opens a dialog with a model dropdown + a masked
-      API-key field. Enter a key + pick a model → Save → "Settings saved.".
-- [ ] **Calc transform:** type text in A1:A3, select it, Claude ▸ Transform, enter
-      an instruction (e.g. `uppercase every cell`) → a "Contacting Claude…" progress
-      box → the cells are transformed. *(needs a valid API key)*
-- [ ] **Writer rewrite:** type a sentence, select it, Transform, instruction
-      `make it more formal` → selection is replaced. *(needs key)*
-- [ ] **Writer generate:** put the caret (no selection), Transform, instruction
-      `write one sentence about cats` → text inserted at the caret. *(needs key)*
-- [ ] **Sidebar buttons** do the same as the menu.
-
-Error-handling checks (no key needed except where noted):
-- [ ] No API key set → Transform shows a clear "No Anthropic API key…" message.
-- [ ] Select an entire column (click the `A` header) → Transform → clear
-      "Selection is too large (…)" message (no freeze).
-- [ ] Ctrl-select two separate ranges → Transform → "Please select a single
-      contiguous range" message.
-- [ ] During a live call, close the "Contacting Claude…" box → no crash / no
-      "Unexpected error" (it just cancels).
+- [ ] **Sidebar**: right-edge icon strip has a **Claude** icon opening the
+      **Claude** deck/panel (render confirmed in Calc & Writer).
+- [ ] **Claude ▸ Settings…** opens the provider/model/key dialog (Anthropic or
+      OpenAI-compatible) → Save → `"Settings saved."`.
+- [ ] **Calc transform / Writer rewrite / Writer generate** work end-to-end
+      *(needs API key or local Ollama)*, and dismissing the progress dialog
+      cancels cleanly.
+- [ ] Error-handling checks: missing API key, oversized selection (>5,000 cells),
+      disjoint multi-range selection.
 
 ---
 
-## 3. Live end-to-end Claude call (needs an API key)
+## 3. Live end-to-end Claude API call (needs `ANTHROPIC_API_KEY`)
 
 ```powershell
-# 1. HTTPS reachability from the bundled Python (prints the model's reply):
 $env:ANTHROPIC_API_KEY = "sk-ant-..."
 & "C:\Program Files\LibreOffice\program\python.exe" scripts\spike_http.py
-
-# 2. Full loop through Calc UNO + a real Claude call:
 powershell -ExecutionPolicy Bypass -File scripts\run_integration.ps1 -Test tests\integration\test_calc_end_to_end.py
 ```
-Without a key both **SKIP** (exit 2) with a clear message. With a key, #2 seeds
-A1:A3 = apples/bananas/cherries, asks Claude to uppercase, and asserts
-`[APPLES, BANANAS, CHERRIES]` → `PASS`.
+Without a key both **SKIP** (exit 2) cleanly.
 
 ---
 
-## 4. MCP server — drive LibreOffice from Claude Code
+## 4. MCP server — live client smoke test
 
-The MCP server lets an external Claude (Claude Code / Desktop / Cowork) control
-LibreOffice. §1b–1c already proved the protocol + tools work headlessly. To try it
-against a **live** session:
+Connect via any supported client:
+- **Google Antigravity:** `agy plugin install swe-sanad/LibreOffice-MCP`
+- **Claude Code:** `/plugin marketplace add swe-sanad/LibreOffice-MCP` then `/plugin install libreoffice-connector@libreoffice-connector-marketplace`
+- **Claude Desktop:** open `dist/libreoffice-connector-<version>.mcpb`
+- **VS Code Copilot:** open the repo workspace (`.vscode/mcp.json`)
 
-```powershell
-# 1. Start LibreOffice (GUI, real profile) with a UNO socket.
-#    Fully close LibreOffice first — it's single-instance; a 2nd launch won't
-#    open the socket.
-powershell -ExecutionPolicy Bypass -File scripts\start_office_socket.ps1
-#    → LibreOffice opens listening on localhost:2002
-
-# 2. Register the server with Claude Code (then open a NEW Claude Code session):
-claude mcp add libreoffice --env LO_UNO_PORT=2002 -- `
-  "C:/Program Files/LibreOffice/program/python.exe" `
-  "E:/SWE-Pioneers/LibreOffice-Claude-Connector/mcp/libreoffice_mcp.py"
-```
-Then, in that new session, ask Claude Code things like *"use lo_status"*, *"read
-A1:C10 of the open sheet"*, *"write a summary into E1"*. Tools available:
-`lo_status`, `list_documents`, `get_current_selection`, `calc_read_range`,
-`calc_write_range`, `writer_get_text`, `writer_replace_selection`. See `mcp/README.md`.
+The server connects **pipe → socket → auto-launch** automatically (no manual
+`start_office_socket.ps1` required unless `LO_AUTOSTART=0` and no `.oxt` is
+installed). Smoke test prompts:
+- *"Check `lo_status` and `lo_health`."*
+- *"Create a new Calc spreadsheet, use `calc_write_table` to build a 3×3 multiplication table, and export to PDF with `verify=true`."*
+- *"Build a 2-section Writer report with `writer_build_document`, export to PDF, and run `inspect_pdf` and `render_pdf_pages`."*
 
 ---
 
-## 5. Cleanup & gotchas (read before running headless tests)
+## 5. Cleanup & gotchas
 
-- **Kill leftover HEADLESS test instances** (safe — a real GUI office has a
-  non-zero window handle and is never touched):
+- **Kill leftover HEADLESS test instances** (safe — never touches GUI windows):
   ```powershell
   Get-Process -Name soffice, soffice.bin -EA SilentlyContinue |
     Where-Object { $_.MainWindowHandle -eq 0 } |
     ForEach-Object { Stop-Process -Id $_.Id -Force }
   ```
-  Do this between integration runs if one hangs; accumulated headless zombies cause
-  flaky "port never opened" first-boots.
 - **Never force-kill a GUI LibreOffice** (`MainWindowHandle -ne 0`) — unsaved work.
-- **Don't run the harness while a GUI office holds its port.** If LibreOffice was
-  started with `start_office_socket.ps1` (port 2002), the integration harness's
-  port is taken; both harness scripts now FAIL fast in that case ("port … already
-  in use"). Close the GUI office or pass `-Port <free port>` to the harness.
-- **Extensions activate on the NEXT boot**, not the one during which they were
-  installed. The isolated harness does a warm-up boot for this reason.
-- **First boot of a fresh profile can take tens of seconds to a couple minutes.**
-- **XCU changes need a clean re-register:** if the sidebar/menus look stale,
-  `unopkg remove com.swepioneers.libreoffice-claude-connector` then
-  `unopkg add --suppress-license <dist\*.oxt>`, and restart.
-- The **MCP server must run under LibreOffice's `python.exe`** (it needs `uno`),
-  not system Python.
+- **Safe Mode:** If repeated crashes trigger LibreOffice's Safe Mode dialog,
+  `lo_health` reports it; dismiss the dialog and run
+  `lo_recover(action="clear_safe_mode")` if a stale marker remains.
+- **Duplicate MCP servers:** Avoid running two MCP registrations against the same
+  port `2002` simultaneously (e.g. both a manual config and a marketplace plugin).
+- **XCU changes need a clean re-register:** `unopkg remove com.swepioneers.libreoffice-claude-connector`,
+  then `unopkg add --suppress-license dist\claude-connector-<version>.oxt`, and restart.
 
 ---
 
-## 6. Status: verified vs. needs-human
+## 6. Status: verified vs. known limits
 
-**Verified automatically (all green on LibreOffice 25.2.3.2 / Python 3.10.17):**
-- 83 offline unit tests; MCP protocol + tools; Calc/Writer UNO edits; the `.oxt`
-  installs and both the ProtocolHandler and the sidebar factory register; the MCP
-  round-trip edits a real sheet.
-
-**Needs a human (can't be verified headlessly):**
-- The menu/toolbar/Tools/sidebar actually *appearing* and looking right.
-- The sidebar panel *rendering* (factory is confirmed registered; visuals are not).
-- The interactive dialogs (instruction prompt, settings, progress) behaving well.
-- A live Claude Transform end-to-end in the GUI (needs the user's API key).
-
-**Not covered / known limits:**
-- Non-Windows: DPAPI key encryption is Windows-only (other OSes fall back to a
-  base64 file, documented as not-encrypted).
-- Only tested on LibreOffice 25.2.3.2; the manifest gates install to LO ≥ 7.2.
-
----
-
-## 7. What to report back
-For each §1 command: the final line (`OK` / `EXIT: 0` / `PASS`) or the failure.
-For §2/§3: which checkboxes passed, and a screenshot + the exact error text for any
-that failed (especially the **sidebar** — whether the Claude deck icon appears and
-the panel shows its two buttons). Note the LibreOffice version if not 25.2.3.2.
+- **Verified automatically (LO 25.2.3.2 & LO 26.2.6.3):** offline unit suite,
+  226-tool MCP protocol + schema checks, Calc/Writer/Impress/Draw/RTL-forms/PDF
+  UNO integration suites, `.oxt` dispatch + Sidebar factory + named-pipe acceptor.
+- **Known limits:**
+  - `lo_screenshot` is Windows-only (`render_pdf_pages` works cross-platform).
+  - Non-Windows `.oxt` API key storage falls back to a `0600` base64 file
+    (`apikey.plain`, not encrypted — prefer `ANTHROPIC_API_KEY` or local Ollama).
+  - `tests/integration/test_mcp_tools_extended.py` still contains legacy private-helper
+    imports from before the `v0.9.8` package split (tracked in `docs/KNOWN-GAPS.md`).

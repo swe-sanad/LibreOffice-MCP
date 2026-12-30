@@ -24,65 +24,56 @@ Adjust the path if LibreOffice is installed elsewhere. You can confirm the versi
 & "C:\Program Files\LibreOffice\program\python.exe" --version
 ```
 
-(Verified in Phase 1: LibreOffice 25.2.3.2 bundles Python 3.10.17.)
+(Verified on LibreOffice 25.2.3.2 / Python 3.10.17 and LibreOffice 26.2.6.3 / Python 3.12.)
 
 ## Running the unit tests
 
-[tests/test_claude_client.py](../tests/test_claude_client.py) (14 tests, mocking
-`urllib`), [tests/test_calc_actions.py](../tests/test_calc_actions.py) (17 tests,
-covering prompt building, `parse_grid`'s tolerance for fences/prose, dimension-mismatch
-errors, and `coerce_out_cell`), and [tests/test_writer_actions.py](../tests/test_writer_actions.py)
-(covering `clean_output`'s fence-stripping/quote-preservation, `default_max_tokens`
-bounds, and `rewrite_text`/`generate_text` orchestration) are all fully offline — no API
-key, no network access, and no running LibreOffice required. Run them with the bundled
-interpreter:
+All offline unit tests under `tests/test_*.py` run without an API key, network
+access, or a running LibreOffice. They cover the Claude & OpenAI-compatible
+clients, Calc/Writer transform logic, config & DPAPI keystore round-trip, MCP
+registry/schema/global-name parity, form controls, pure-stdlib PDF post-processing
+& inspection, Safe Mode & `_close_doc_safe`, agent feedback directives, and
+documentation-sync checks. Run them with LibreOffice's bundled Python:
 
 ```powershell
 & "C:\Program Files\LibreOffice\program\python.exe" -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-All **83** currently pass on the bundled Python 3.10.17, including
-[tests/test_config_keystore.py](../tests/test_config_keystore.py) — config load/save
-defaults-merging, and a real DPAPI encrypt/decrypt round-trip (on Windows) asserting
-the API key is never stored in plaintext. (This discovers only the top-level `tests/`
-directory; the UNO integration tests under `tests/integration/` are run separately
-below, since they require a live LibreOffice instance.)
+Also run the offline MCP stdio protocol & schema smoke test:
 
-## Running the Calc UNO integration test
+```powershell
+& "C:\Program Files\LibreOffice\program\python.exe" mcp\test_mcp_protocol.py
+```
 
-[tests/integration/test_calc_uno.py](../tests/integration/test_calc_uno.py) drives a
-**real, running LibreOffice** over UNO — it is not a mock. It requires no
-`ANTHROPIC_API_KEY`: the Claude call is replaced by a deterministic stub transform
-(uppercase text, `+1` to numbers), so it exercises only the UNO
-read-selection/normalize/write path (`src/uno_bridge.py`).
+(The top-level discovery skips `tests/integration/`, which require a live
+LibreOffice instance and are run separately below.)
 
-[scripts/run_integration.ps1](../scripts/run_integration.ps1) launches an **isolated**
-headless LibreOffice instance (its own user profile under `%TEMP%`, its own UNO socket
-port) so it never disturbs a LibreOffice window you already have open, waits for the
-UNO socket to come up, runs the test, then terminates that instance:
+## Running the UNO integration tests
+
+The scripts under `tests/integration/` drive a **real, running LibreOffice**
+over UNO — not a mock. [scripts/run_integration.ps1](../scripts/run_integration.ps1)
+launches an **isolated** headless LibreOffice instance (isolated via the
+`UserInstallation` **environment variable** under `%TEMP%`, with `LO_UNO_PIPE=0`
+so it never hijacks a live GUI acceptor), waits for the UNO socket to open, runs
+the requested test, and tears down only that test instance:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_calc_uno.py
-```
-
-Run with no `-Test` argument, it defaults to `tests/integration/test_calc_uno.py`. Adjust
-`-LOProgram` if LibreOffice is installed somewhere other than
-`C:\Program Files\LibreOffice\program`, and `-Port` if 2002 is already in use.
-
-## Running the Writer UNO integration test
-
-[tests/integration/test_writer_uno.py](../tests/integration/test_writer_uno.py) drives a
-**real, running LibreOffice Writer** the same way the Calc test drives Calc: it reads
-the current selection via the view cursor, replaces it, verifies a `\n` in the
-replacement comes back as a real paragraph (not a literal `\n` in one paragraph), and
-exercises caret-detection + insert-at-caret when nothing is selected. It needs no
-`ANTHROPIC_API_KEY` for the same reason — the Claude call is stubbed.
-
-```powershell
 powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_writer_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_writer_inplace_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_impress_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_draw_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_rtl_forms_and_pdf_uno.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_perf_and_pdf_benchmark.py
+powershell -ExecutionPolicy Bypass -File scripts/run_integration.ps1 -Test tests/integration/test_mcp_tools.py
 ```
 
-## Running the live smoke test
+Run with no `-Test` argument, `run_integration.ps1` defaults to
+`tests/integration/test_calc_uno.py`. Adjust `-LOProgram` if LibreOffice is
+installed somewhere other than `C:\Program Files\LibreOffice\program`, and
+`-Port` if `2002` is already in use.
+
+## Running the live API smoke test
 
 [scripts/spike_http.py](../scripts/spike_http.py) makes one real HTTPS call to
 `api.anthropic.com/v1/messages` from the bundled interpreter, to prove TLS,
@@ -96,38 +87,45 @@ setx ANTHROPIC_API_KEY "sk-ant-..."
 
 Without a valid key, the script still confirms connectivity: a real request with an
 invalid/absent key correctly returns HTTP 401, which the client maps to
-`ClaudeAuthError` — this was verified in Phase 1 and demonstrates the whole request/
-error-parsing path works before a real key is even configured.
+`ClaudeAuthError`.
 
 **Never commit an API key.** Set it as a local/user environment variable
 (`setx ANTHROPIC_API_KEY ...`), not in a file tracked by git.
 
-## Building and installing the extension
+## Building and verifying the extension & MCP bundle
 
-[scripts/build_oxt.py](../scripts/build_oxt.py) assembles `dist/claude-connector-
-<version>.oxt` from `ext/` + `src/` (version read from `ext/description.xml`):
+[scripts/build_oxt.py](../scripts/build_oxt.py) assembles `dist/claude-connector-<version>.oxt`
+from `ext/` + `src/` (version read from `ext/description.xml`), and
+[scripts/build_mcpb.py](../scripts/build_mcpb.py) assembles
+`dist/libreoffice-connector-<version>.mcpb` (always build `.oxt` **first** so
+`.mcpb` embeds it):
 
 ```powershell
-& "C:\Program Files\LibreOffice\program\python.exe" scripts\build_oxt.py
+python scripts\build_oxt.py
+python scripts\build_mcpb.py
+python scripts\test_mcpb_bundle.py --live
 ```
 
 [scripts/make_icons.py](../scripts/make_icons.py) (stdlib only) regenerates
 `ext/icons/*.png` if you need to change them.
 
-To build, install into a throwaway profile, and verify the extension actually loads
-and its dispatch commands resolve — without touching your real LibreOffice profile —
-run [scripts/install_and_verify.ps1](../scripts/install_and_verify.ps1):
+To build, install into a throwaway profile, and verify the extension loads and
+its dispatch commands + Sidebar factory register — without touching your real
+LibreOffice profile — run [scripts/install_and_verify.ps1](../scripts/install_and_verify.ps1)
+(and [scripts/run_acceptor_test.ps1](../scripts/run_acceptor_test.ps1) for the
+flag-free named-pipe acceptor):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/install_and_verify.ps1
+powershell -ExecutionPolicy Bypass -File scripts/run_acceptor_test.ps1
 ```
 
-It builds the `.oxt`, `unopkg add`s it into an isolated `-env:UserInstallation` profile
-under `%TEMP%`, boots headless LibreOffice **twice** (see the warm-up-boot gotcha
+`install_and_verify.ps1` builds the `.oxt`, installs it into an isolated profile
+under `%TEMP%` (isolating `soffice` via the `UserInstallation` environment
+variable), boots headless LibreOffice **twice** (see the warm-up-boot gotcha
 below), then runs [tests/integration/test_extension_dispatch.py](../tests/integration/test_extension_dispatch.py)
-against the second boot to confirm both `com.swepioneers.claudeconnector:Transform` and
-`:Settings` resolve via `queryDispatch`. Adjust `-Port`/`-LOProgram` the same way as
-`run_integration.ps1`.
+against the second boot to confirm `com.swepioneers.claudeconnector:Transform`,
+`:Settings`, and the Sidebar factory resolve.
 
 ## Gotchas
 
@@ -137,6 +135,14 @@ LibreOffice caches imported Python modules for the lifetime of its process. If y
 `src/claude_client.py` (or any module loaded by a macro) while LibreOffice is open,
 **restart LibreOffice** before re-running a macro — otherwise you will silently keep
 executing the old, cached version of the code.
+
+### Profile isolation on Windows: use `UserInstallation` env var, not `-env:UserInstallation=`
+
+On some Windows LibreOffice builds, the `-env:UserInstallation=...` CLI flag is
+silently dropped across first-run self-relaunches, causing headless tests to boot
+the user's **real** profile. Both `run_integration.ps1` and `install_and_verify.ps1`
+set `$env:UserInstallation` instead and verify over UNO that the running office
+really belongs to the isolated temp profile before touching it.
 
 ### A UNO text cursor doesn't collapse after an insert — you must do it yourself
 
@@ -174,14 +180,12 @@ is the single most common way to get a false "extension not found" failure.
 
 ### Killing leftover headless `soffice` instances between boots
 
-A test-only headless `soffice` process launched with a unique `-env:UserInstallation`
-profile can be told apart from the developer's real, visible LibreOffice window: match
-`Win32_Process` entries whose `CommandLine` contains the test profile's unique marker
-(see `Kill-TestOffice` in `install_and_verify.ps1`) rather than killing by process name
-alone, which would also kill a real open LibreOffice window. Terminate the office
-cleanly first via a `Desktop.terminate()` UNO call over the socket before falling back
-to `Stop-Process -Force`, so file locks and the profile directory are released
-properly.
+A test-only headless `soffice` process can be told apart from the developer's
+real, visible LibreOffice window: match `MainWindowHandle -eq 0` (or the unique
+isolated profile marker in `Win32_Process.CommandLine`, see `Kill-TestOffice` in
+`install_and_verify.ps1`) rather than killing by process name alone, which would
+also kill a real open LibreOffice window. Terminate cleanly via `Desktop.terminate()`
+over UNO before falling back to `Stop-Process -Force`.
 
 ### Wait for the UNO port to actually close between boots
 
@@ -201,14 +205,14 @@ LibreOffice itself. It is not part of this repository, but installing it via
 LibreOffice's Extension Manager makes iterating on macros substantially faster during
 development — see the Phase 0 note in [BUILD-PLAN.md](BUILD-PLAN.md).
 
-
 ## Regenerating docs/MCP-TOOLS.md
 
-The MCP tool reference is generated from `TOOL_DEFS` in `mcp/libreoffice_mcp.py`
-(section comments become headings). After adding or changing tools, re-run:
+The MCP tool reference is generated directly from the live `loconn.registry`
+(one section per module under `mcp/loconn/tools/`). Because `uno` is imported
+lazily, any Python 3.8+ (or LibreOffice's bundled Python) can regenerate it:
 
 ```powershell
 python scripts/gen_mcp_tools_doc.py
 ```
 
-and commit the refreshed `docs/MCP-TOOLS.md` together with the server change.
+Commit the refreshed `docs/MCP-TOOLS.md` together with any tool or version change.

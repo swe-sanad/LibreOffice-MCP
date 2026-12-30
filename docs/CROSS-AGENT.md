@@ -1,51 +1,72 @@
 # Cross-agent use & portability
 
-The MCP server is a plain **stdio JSON-RPC MCP server** with nothing
+The MCP server is a plain **stdio JSON-RPC 2.0 MCP server** with nothing
 Claude-specific in the protocol layer, so any MCP-capable client can drive it —
 not just Claude Desktop / Claude Code. Verified portability traits:
 
 - `initialize` echoes the client's requested `protocolVersion` (falls back to
   `2024-11-05`), so newer/stricter clients aren't rejected.
-- Declares only the standard `tools` capability — no sampling or bespoke methods.
+- Declares standard `tools` and `prompts` capabilities (`start_document`,
+  `review_document`, `finish_document`) plus `instructions` — no sampling or
+  bespoke protocol methods.
 - Standard library only, lazy `uno` import (`tools/list` works with no office
   running), and stdout kept clean (logs → stderr).
+- Cross-platform Node launcher ([`mcpb/index.js`](../mcpb/index.js)) auto-detects
+  LibreOffice's bundled Python on Windows, macOS, and Linux, and works both from
+  an extracted `.mcpb` bundle **and** directly from a repo checkout.
 
-The `.mcpb` bundle is **Claude Desktop's** packaging format — other agents don't
-consume it. Point them at the server command directly instead.
+## Native plugin / bundle installs
 
-## Starting-point config (for testing)
+- **Google Antigravity** (uses `.antigravity-plugin/` + `mcp_config.json` + `skills/`):
+  ```sh
+  agy plugin install swe-sanad/LibreOffice-MCP
+  ```
+- **Claude Code** (uses `.claude-plugin/` + `.mcp.json` + `skills/`):
+  ```text
+  /plugin marketplace add swe-sanad/LibreOffice-MCP
+  /plugin install libreoffice-connector@libreoffice-connector-marketplace
+  ```
+- **Claude Desktop:** Download `libreoffice-connector-<version>.mcpb` from
+  [GitHub Releases](https://github.com/swe-sanad/LibreOffice-MCP/releases/latest)
+  and open it in **Settings ▸ Extensions**.
+- **GitHub Copilot in VS Code:** This repo ships a workspace config at
+  `.vscode/mcp.json` registering `libreoffice` via `node ${workspaceFolder}/mcpb/index.js`:
+  ```json
+  {
+    "servers": {
+      "libreoffice": {
+        "type": "stdio",
+        "command": "node",
+        "args": ["${workspaceFolder}/mcpb/index.js"],
+        "env": { "LO_UNO_PORT": "2002", "LO_TOOLS": "full" }
+      }
+    }
+  }
+  ```
 
-The one thing every client needs identical: the `command` must be an
-interpreter that has the `uno` module — i.e. **LibreOffice's bundled Python**
-(`.../LibreOffice/program/python.exe` on Windows; the equivalent under
-`soffice`'s program dir on macOS/Linux) — plus a reachable LibreOffice (the
-agent-acceptor `.oxt` pipe, or the server auto-launches a socket instance).
+## Generic MCP client configs (Codex, Cursor, Windsurf, Zed, …)
+
+Either invoke `node <repo>/mcpb/index.js` (auto-detects LibreOffice's Python on
+Windows/macOS/Linux; set `LIBREOFFICE_PYTHON` if installed in a custom path), or
+point directly at LibreOffice's bundled Python (`.../LibreOffice/program/python.exe`
+on Windows, `/Applications/LibreOffice.app/Contents/Resources/python` on macOS,
+`/usr/bin/python3` with `python3-uno` on Linux).
 
 **Codex CLI** — `~/.codex/config.toml`:
 ```toml
 [mcp_servers.libreoffice]
-command = "C:/Program Files/LibreOffice/program/python.exe"
-args = ["<repo>/mcp/libreoffice_mcp.py"]
+command = "node"
+args = ["<repo>/mcpb/index.js"]
 ```
 
-**Antigravity / Cursor / Windsurf / VS Code** — the generic `mcpServers` shape:
-```json
-{ "mcpServers": { "libreoffice": {
-  "command": "C:/Program Files/LibreOffice/program/python.exe",
-  "args": ["<repo>/mcp/libreoffice_mcp.py"]
-}}}
-```
-
-**GitHub Copilot in VS Code** — this repo now ships a workspace config at
-`.vscode/mcp.json` that registers the server as `libreoffice` via the repo-native
-launcher:
+**Cursor / Windsurf / generic `mcpServers` JSON:**
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "libreoffice": {
-      "type": "stdio",
       "command": "node",
-      "args": ["${workspaceFolder}/mcpb/index.js"]
+      "args": ["<repo>/mcpb/index.js"],
+      "env": { "LO_UNO_PORT": "2002" }
     }
   }
 }
@@ -53,31 +74,22 @@ launcher:
 
 ## Opportunities for expansion
 
-> **Not built yet — on purpose.** These are gated on real testing across
-> **macOS, Linux, and non-Claude agents (Codex, Antigravity, Cursor, …)**. The
-> plan is: get it running on those, gather feedback, then expand these (or add
-> new ones) based on what actually breaks — rather than guessing now.
+> **Open for macOS / Linux / non-Claude testing & contributions.**
 
-1. **Per-client config recipes.** Grow the snippets above into a tested matrix
-   (Codex, Antigravity, Cursor, Windsurf, VS Code, Zed, …), each verified end to
-   end, with the exact config-file location and any per-client quirks.
-2. **macOS / Linux `uno`-Python discovery.** Confirm the LibreOffice bundled-
-   Python path and auto-detection on each OS (framework layout on macOS, distro
-   packaging on Linux) and document the working `command` per platform.
-3. **Layout-independent launcher.** `mcpb/index.js` currently assumes the
-   extracted-bundle layout, so it can't be pointed at straight from the repo.
-   A `--server`/env override (or a small cross-platform wrapper) would let any
-   client reuse the auto-detecting launcher instead of hard-coding the Python path.
-4. **Optional HTTP/SSE transport.** stdio already covers Codex, Antigravity, and
-   Claude; add a remote transport only if a target client requires it.
-5. **Two-content-block result check.** `tools/call` returns two content blocks
-   (a human summary line + the JSON payload). It's valid MCP, but verify each
-   non-Claude client renders/parses a 2-block array cleanly; collapse to one
-   block behind a flag if any client mishandles it.
-6. **Per-agent capability notes.** Capture real-world differences as they surface
-   — tool-count/name-length limits, result rendering, env-var handling, whether
-   the client tolerates the server auto-launching LibreOffice — so onboarding a
-   new agent becomes copy-paste.
+1. **Tested per-client config matrix.** Expand the snippets above into a
+   community-verified matrix (Codex, Cursor, Windsurf, Zed, OpenCode, Goose, …)
+   with exact config locations and client-specific quirks.
+2. **macOS / Linux `uno`-Python discovery verification.** Confirm auto-detection
+   across Homebrew/DMG installs on macOS and Snap/Flatpak/distro packages on Linux.
+3. **Optional Streamable-HTTP / SSE transport.** stdio already covers local
+   clients; add an optional HTTP transport if remote or browser-based clients
+   require it.
+4. **Two-content-block result check.** `tools/call` returns two content blocks
+   (a human summary line + the JSON payload). Valid MCP, though worth verifying
+   every client renders/parses 2-block responses cleanly.
+5. **Per-agent capability notes.** Capture tool-count/name-length limits (for
+   example, Antigravity's 64-character namespaced tool-name limit is why
+   `mcp_config.json` uses the short server key `lo`).
 
-Contributions welcome: test on your platform/agent, then open a PR extending the
-recipe matrix or the launcher, or file what broke.
+Contributions welcome: test on your platform/agent and open an issue or PR at
+`https://github.com/swe-sanad/LibreOffice-MCP`.

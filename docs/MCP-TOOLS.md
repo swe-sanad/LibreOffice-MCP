@@ -1,6 +1,6 @@
 # MCP tool reference
 
-All **226 tools** of the `libreoffice` MCP server (v0.13.0), generated from the
+All **226 tools** of the `libreoffice` MCP server (v0.13.1), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
 All **226** registered tools are advertised by default (`LO_TOOLS`). `dispatch` with `tool='list'` / `tool='describe'` provides a compact grouped catalog and side-effect-free schema lookup. A ✅ marks a tool in the default advertised tier.

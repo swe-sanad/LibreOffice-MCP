@@ -1,14 +1,14 @@
 {
   "name": "libreoffice-connector",
   "displayName": "LibreOffice Connector",
-  "version": "0.13.0",
-  "description": "Drive LibreOffice Calc, Writer, Impress, and Draw with 222 local MCP tools for data, styling, charts, macros, and screenshots. Auto-launches LibreOffice.",
+  "version": "0.13.1",
+  "description": "Drive LibreOffice Calc, Writer, Impress, and Draw with 226 local MCP tools for data, styling, charts, macros, PDF inspection/rendering, and screenshots. Auto-launches LibreOffice.",
   "author": {
     "name": "Sanad Arousi",
     "url": "https://github.com/swe-sanad"
   },
-  "homepage": "https://github.com/swe-sanad/LibreOffice-Claude-Connector",
-  "repository": "https://github.com/swe-sanad/LibreOffice-Claude-Connector",
+  "homepage": "https://github.com/swe-sanad/LibreOffice-MCP",
+  "repository": "https://github.com/swe-sanad/LibreOffice-MCP",
   "license": "MIT",
   "keywords": [
     "libreoffice",

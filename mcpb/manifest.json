@@ -2,21 +2,21 @@
   "manifest_version": "0.2",
   "name": "libreoffice-connector",
   "display_name": "LibreOffice Connector",
-  "version": "0.13.0",
-  "description": "Drive LibreOffice from Claude: read/write Calc sheets & Writer docs, tables, styles, charts, run macros, take window screenshots — 220 tools. Auto-launches LibreOffice.",
-  "long_description": "Connects Claude to a running (or auto-launched) LibreOffice via the UNO API. 220 tools: document lifecycle, Calc data/formulas/formatting/charts/validation, Writer text and tables, an Impress presentation family, a Draw vector-drawing family, embedded Basic macros (run/inspect/replace), saved-file XML inspection, real window screenshots, and a raw UNO escape hatch. By default a focused everyday set is advertised and the rest stay reachable through the 'dispatch' tool — tick 'Advertise all tools' below for the full flat surface. Edits are grouped so one Ctrl+Z in LibreOffice reverts a whole action instead of one cell at a time (bulk range writes are a LibreOffice exception — it does not record those for undo at all). A Node.js launcher (index.js) hands stdio to the server process, which runs under LibreOffice's own bundled Python — the only interpreter that ships the required 'uno' module. Requires a local LibreOffice installation; no other dependencies, no telemetry.",
+  "version": "0.13.1",
+  "description": "Drive LibreOffice from Claude: read/write Calc, Writer, Impress & Draw docs, tables, styles, charts, macros, PDF inspection/rendering, and window screenshots — 226 tools. Auto-launches LibreOffice.",
+  "long_description": "Connects Claude to a running (or auto-launched) LibreOffice via the UNO API. 226 tools: document lifecycle, Calc data/formulas/formatting/charts/pivots/validation/one-shot tables, Writer in-place editing/styles/tables/one-shot document composition, an Impress presentation family, a Draw vector-drawing family, zero-dependency PDF post-processing/inspection/page rendering, embedded Basic/Python macros, saved-file XML inspection, real window screenshots, and a raw UNO escape hatch. All 226 registered tools are advertised directly by default, and 'dispatch' also provides a grouped catalog and side-effect-free schema lookup. Edits are grouped so one Ctrl+Z in LibreOffice reverts a whole action instead of one cell at a time (bulk range writes are a LibreOffice exception — it does not record those for undo at all; use checkpoint_document first). A Node.js launcher (index.js) hands stdio to the server process, which runs under LibreOffice's own bundled Python — the only interpreter that ships the required 'uno' module. Requires a local LibreOffice installation; no other dependencies, no telemetry.",
   "author": {
     "name": "Sanad Arousi",
     "url": "https://github.com/swe-sanad"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/swe-sanad/LibreOffice-Claude-Connector"
+    "url": "https://github.com/swe-sanad/LibreOffice-MCP"
   },
-  "homepage": "https://github.com/swe-sanad/LibreOffice-Claude-Connector",
+  "homepage": "https://github.com/swe-sanad/LibreOffice-MCP",
   "license": "MIT",
   "privacy_policies": [
-    "https://github.com/swe-sanad/LibreOffice-Claude-Connector/blob/master/docs/PRIVACY.md"
+    "https://github.com/swe-sanad/LibreOffice-MCP/blob/master/docs/PRIVACY.md"
   ],
   "icon": "icon.png",
   "server": {
@@ -48,13 +48,13 @@
     },
     "all_tools": {
       "type": "boolean",
-      "title": "Advertise all 220 tools (advanced)",
-      "description": "Off by default: Claude sees a focused everyday set (74 tools) and reaches the other 146 on demand through the 'dispatch' tool. That keeps tool choice accurate and saves context in every conversation. Turn this on to advertise all 220 directly — useful for power users driving complex documents.",
-      "default": false,
+      "title": "Advertise all 226 tools (enabled by default)",
+      "description": "All 226 registered tools are advertised directly by default so Claude can discover every Calc, Writer, Impress, Draw, and PDF tool immediately. 'dispatch' also remains available for grouped catalog browsing (tool='list') and schema inspection (tool='describe').",
+      "default": true,
       "required": false
     }
   },
-  "keywords": ["libreoffice", "calc", "writer", "spreadsheet", "office", "uno", "macros"],
+  "keywords": ["libreoffice", "calc", "writer", "impress", "draw", "spreadsheet", "pdf", "office", "mcp", "uno", "macros"],
   "compatibility": {
     "platforms": ["win32", "darwin", "linux"]
   }

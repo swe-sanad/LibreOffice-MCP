@@ -1,4 +1,10 @@
-# Known gaps & bugs — field report (2026-07-19, Kahatayn session)
+# Known gaps & bugs — field report log
+
+> **Chronological field-report log (Sessions 1–11).** Most bugs and gaps in
+> Sessions 1–10 are now **fixed/shipped**; jump to the bottom of this file (and
+> [`../TODO.md`](../TODO.md)) for the currently open follow-ups.
+
+## Session 1 (2026-07-19, Kahatayn session) — *resolved in v0.5.0+*
 
 Observed while driving `main.ods` of the Kahatayn project (33 sheets, bilingual
 `english | عربي` tab names, embedded Basic app) through the MCP server
@@ -479,7 +485,7 @@ zero `uno_exec`). Full list in `CHANGELOG.md`.
 
 ## Closed gaps
 
-1. **`insert_form_control` & `form_control`** (`mcp/loconn/tools/shared_automation.py`, `tests/test_form_controls.py`):
+1. **`insert_form_control` & `form_control`** (`mcp/loconn/tools/shared_forms.py`, `tests/test_form_controls.py`):
    - Added Writer `anchor_type` (`AS_CHARACTER`/`AT_CHARACTER`/`AT_PARAGRAPH`/`AT_PAGE`/`AT_FRAME` + short aliases), table-cell placement (`table` + `cell` + `replace_cell_text`), `paragraph_index`/`search` placement, Calc `sheet` targeting, and model properties `multiline`, `writing_mode`, `align`, `font_name`, `font_size`, `help_text` (`form:title` / PDF `/TU`), `tab_index`, and `tabstop`. Mirrored in `form_control` (`list`/`set`).
 2. **`save_document` template formats** (`mcp/loconn/tools/shared_lifecycle.py`):
    - Added `("impress", "otp"): "impress8_template"` and `("draw", "otg"): "draw8_template"` to `_FILTERS` and aligned `save_document`'s `format` enum with all 17 supported formats (`ott`, `ots`, `otp`, `otg`, etc.).
@@ -487,7 +493,7 @@ zero `uno_exec`). Full list in `CHANGELOG.md`.
    - Verified against LibreOffice 26.2's `main.xcd` (`Filter/PDF/Export`, 52 properties) that LibreOffice exposes no native `FilterData` for `/Lang`, `/ViewerPreferences /Direction /R2L`, AcroForm `/DR` font embedding, or RTL `/Annots` ordering.
    - Implemented zero-dependency pure-stdlib PDF incremental-update post-processor (`mcp/loconn/pdf_post.py`) wired into `export_document` (`lang`, `viewer_direction`, `rtl_annots`, `acroform_font`).
 4. **Agent feedback directive across all tools** (`mcp/loconn/registry.py`, `mcp/libreoffice_mcp.py`, `skills/`, `tests/test_agent_feedback.py`):
-   - Every registered tool description (222/222), `SERVER_INSTRUCTIONS`, and both shipped skills now instruct agents to contribute their opinion and report any bugs, missing parameters, or improvements encountered in any part of the MCP.
+   - Every registered tool description (222/222 at v0.12.0; now 226/226), `SERVER_INSTRUCTIONS`, and both shipped skills now instruct agents to contribute their opinion and report any bugs, missing parameters, or improvements encountered in any part of the MCP.
 
 ## Root cause of recurring `soffice.bin` crashes (LibreOffice 26.2.6.3 on Windows)
 
@@ -518,8 +524,16 @@ Analyzed 31 minidumps in `%APPDATA%\LibreOffice\4\crash\` (including 5 from 2026
 - [x] Routed export-only `pdf`/`svg`/`png` in `save_document` through `storeToURL` with `Overwrite=True`, added `Overwrite=True` to `export_document`, and simplified `convert`'s extension mapping.
 - [x] Verified live end-to-end against an isolated LibreOffice 26.2.6.3 instance via `tests/integration/test_rtl_forms_and_pdf_uno.py` (Writer table-cell `AS_CHARACTER` controls → `form_control` list/set → `.ott` save → Arabic PDF `/Lang` + `/R2L` + RTL `/Annots` + `/LoEmbeddedFont` + `/TU` → `_close_doc_safe`).
 
-## Remaining minor follow-ups (tracked)
+---
 
-- `core.py` is at 1,160 / 1,200 lines (40 lines headroom before `test_no_module_grows_back_into_a_monolith` trips); split markup or doc-lifecycle helpers out before adding new helpers.
+# Session 11 update (2026-12-30, v0.12.1–v0.13.0) — Calc padding, schema items, Safe Mode cleanup, PDF inspection/rendering & UNO speedups (222 → 226)
+
+- **v0.12.1:** Fixed Calc cell padding (`Para*Margin` instead of Writer-only `*BorderDistance`), preserved E.164 `+` phones + `text_columns` in `calc_import_csv`, completed JSON Schema `items` on all array/2D-grid tool parameters, and added `lo_recover(action="clear_safe_mode")`.
+- **v0.13.0:** Added zero-dep `inspect_pdf` (with declarative `assert`), `render_pdf_pages`, `export_document(verify=true)`, `writer_page_map` layout-quality warnings, `writer_build_document`, `calc_write_table`, one-shot `writer_insert_table` styling, `_lock_controllers` + `batch(compact=true)` + bulk Writer table `setDataArray`/`getDataArray` (4.5×–15× faster; benchmarked in `docs/releases/v0.13.0.md`).
+
+## Remaining minor follow-ups (currently open)
+
+- `mcp/loconn/core.py` is at **1,193 / 1,200 lines** (7 lines of headroom before `test_no_module_grows_back_into_a_monolith` trips); split markup or doc-lifecycle helpers out before adding new helpers.
 - `tool_form_control(action="set")` currently updates `DefaultText`/`Text` as strings for `value` (not numeric `DefaultValue`/`Value` on numeric/currency fields), and matches by first `name` without an optional Calc `sheet` filter.
-- Local workstation note: two MCP servers (`libreoffice` in `~/.gemini/antigravity/mcp_config.json` and `libreoffice-connector_lo` from the installed plugin) both point to port 2002; disabling one avoids concurrent URP contention, and dismissing the idle `LibreOffice (Safe Mode)` window unlocks normal port 2002 operation.
+- `tests/integration/test_mcp_tools_extended.py` still references pre-`v0.9.8` private helpers (`server._page_style`, …).
+- Workstation note: avoid running two MCP registrations simultaneously against the same UNO port `2002` (concurrent URP contention).

@@ -1,14 +1,54 @@
 # Changelog
 
-All notable changes to the LibreOffice-Claude-Connector MCP server are documented here.
+All notable changes to **LibreOffice-MCP** (the MCP server, plugins, and LibreOffice `.oxt` extension) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+
+## [0.13.1] — 2026-12-30
+
+### Changed — Full documentation & manifest audit sync
+
+- **Canonical repository URLs & tool counts (`226` tools, all advertised by default):** Synced `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `mcp/README.md`, `TODO.md`, `mcpb/manifest.json`, `.antigravity-plugin/*`, `.claude-plugin/*`, `ext/description.xml`, `ext/description/desc_en.txt`, `docs/PRIVACY.md`, `docs/SECURITY.md`, `docs/ANTHROPIC-SUBMISSION.md`, and `docs/ANTIGRAVITY-SUBMISSION.md` from old `LibreOffice-Claude-Connector` / `SWE-Pioneers` references and stale tool counts (`61`/`137`/`161`/`188`/`220`/`222`) to `swe-sanad/LibreOffice-MCP` and `226` tools.
+- **Fixed misleading `.mcpb` & docs claims:** Updated `mcpb/manifest.json` (`all_tools` default `true` reflecting full 226-tool default advertisement), rewrote `CONTRIBUTING.md` add-a-tool guide for the modular `mcp/loconn/tools/` + `registry.register()` layout, updated `docs/ARCHITECTURE.md` to document the MCP server package, Sidebar panel, Agent-Acceptor Job, and `src/providers.py` OpenAI-compatible provider, fixed `docs/CROSS-AGENT.md`, `docs/BUILDING.md`, `docs/DEVELOPMENT.md`, `docs/TEST-PLAN.md`, and `docs/SECURITY.md` reporting contact.
+- **Upgraded workflow skills (`skills/libreoffice-documents/SKILL.md`, `skills/libreoffice-spreadsheets/SKILL.md`):** Added `v0.12`–`v0.13` guidance (`writer_build_document`, `calc_write_table`, `batch(compact=true)`, `export_document(verify=true)`, `inspect_pdf`, `render_pdf_pages`, RTL PDF post-processing, `checkpoint_document`, and GitHub Issues/Releases feedback links).
+- **Backfilled `CHANGELOG.md`:** Added missing entries for `0.10.2`, `0.11.0`, `0.11.1`, `0.12.2`, `0.12.3`, and `0.13.0`, completed `0.12.1`, and corrected tool-name typos in `0.10.1`.
+- **Historical status banners & drift guard:** Added clear status banners to completed historical plans/studies (`docs/BUILD-PLAN.md`, `docs/TOOLS-WANTED.md`, `docs/PLAN-PIPE-ACCEPTOR.md`, `docs/PLAN-IMPRESS-BASE-DRAW.md`, `docs/UPSTREAM-PARITY.md`, `docs/COMPETITOR-STUDY.md`), updated `scripts/test_mcpb_bundle.py` for full tool advertisement, and added `tests/test_docs_sync.py` to catch future tool-count, URL, version, and `MCP-TOOLS.md` drift offline.
+
+## [0.13.0] — 2026-12-30
+
+### Added — Zero-dependency PDF inspection/rendering & one-shot composers (`222` → `226` tools)
+
+- **`inspect_pdf` (`mcp/loconn/tools/shared_pdf.py`):** Pure-stdlib structural PDF audit built on `loconn.pdf_rw` inspecting page count, per-page dimensions in mm, embedded/unembedded fonts, metadata, `/Lang`, `/ViewerPreferences /Direction`, tagged/PDF-UA status, bookmarks (`/Outlines`), hyperlinks (`/Link` `/URI` + `/Rect`), and `/AcroForm` fields, with declarative `assert` rules returning `{passed, failures}`.
+- **`render_pdf_pages` (`mcp/loconn/tools/shared_pdf.py`):** Renders exported PDF pages to PNG/JPG/SVG (`pdftoppm`/`mutool` on `PATH`, falling back to hidden LibreOffice Draw import + `GraphicExportFilter`).
+- **Inline PDF verification on `export_document`:** Added `verify=true` to return a compact `audit` summary directly inside the export response.
+- **Layout-quality warnings on `writer_page_map`:** Added per-page `fill_pct`, `paragraph_count`, `first_style`/`last_style`, and automatic orphan-heading / spillover warnings.
+- **`writer_build_document` (`mcp/loconn/tools/writer_compose.py`):** Declarative multi-block Writer composer executing in a single MCP tool call inside `lockControllers()`.
+- **`calc_write_table` (`mcp/loconn/tools/calc_data.py`):** One-shot Calc table writer combining cell data, optional `footer_formulas`, styling, explicit `column_widths_mm`, and frozen panes in a single call inside `lockControllers()`.
+- **One-shot Writer table styling:** Added `border_width_pt`, `border_color`, `header_bold`, `header_bg`/`header_fg`, `zebra_bg`/`odd_row_bg`, `column_widths_pct`, `cell_padding_mm`, `font_name`, `font_size`, and `repeat_header_rows` directly to `writer_insert_table` and `writer_format_table`.
+
+### Performance
+
+- Wrapped bulk mutators and `batch` in `doc.lockControllers()`, added `batch(compact=true)` with single-pass undo grouping, and replaced cell-by-cell loops in `writer_insert_table`/`writer_read_table` with bulk `setDataArray()`/`getDataArray()` (4.5×–15× live table speedups; full benchmark in `docs/releases/v0.13.0.md`).
+
+## [0.12.3] — 2026-12-30
+
+### Changed
+
+- Updated `registry.FEEDBACK_NOTE` (appended to all registered tools) and `SERVER_INSTRUCTIONS` to point agents to `https://github.com/swe-sanad/LibreOffice-MCP/issues` for feedback/bug reports and `https://github.com/swe-sanad/LibreOffice-MCP/releases` for release-diff checks.
+
+## [0.12.2] — 2026-12-30
+
+### Added
+
+- Added `BridgeLayoutTest.test_core_src_dir_contains_uno_bridge_dependencies` in `tests/test_everyday_surface.py` to guard the `src/` helper layout required by lazy UNO execution in plugin/bundle installs.
 
 ## [0.12.1] — 2026-12-27
 
-### Fixed — `calc_format_range` / `calc_format_cells_advanced` cell padding & `calc_import_csv` E.164 phones
+### Fixed — Calc cell padding, `calc_import_csv` E.164 phones, array `items` schemas & Safe Mode cleanup
 
 - **`calc_format_range` & `calc_format_cells_advanced` (`mcp/loconn/tools/calc_format.py`):** Replaced Writer-only `Top/Bottom/Left/RightBorderDistance` in `_apply_writing_mode_and_padding()` with Calc's `ParaTopMargin`, `ParaBottomMargin`, `ParaLeftMargin`, and `ParaRightMargin` (in 1/100 mm), resolving `AttributeError: TopBorderDistance` on `ScCellRangeObj`.
 - **`calc_import_csv` (`mcp/loconn/tools/calc_data.py`):** Preserves leading-`+` strings (such as E.164 phone numbers like `+218911960666`) as text by default instead of coercing them to `float`, and added optional `text_columns` (0-based index, sheet column letter, or row-0 header name) to force entire columns (e.g., leading-zero local phones/IDs) to stay text.
+- **Complete `items` schemas for array & 2D-grid tool parameters:** Added inner cell `items` to `_GRID` (`calc_write_range.cells`, `calc_set_formulas.formulas`, `writer_insert_table.data`) and `impress_insert_table`/`impress_insert_chart` (`data`), plus `items` to `calc_import_csv.text_columns` and `run_macro.args`, preventing strict JSON Schema tool callers from serializing nested arrays as `{}`.
+- **Safe Mode marker cleanup (`lo_recover` / `lo_health`):** Added `action='clear_safe_mode'` to `lo_recover` to remove stale `SafeMode` profile markers when no Safe Mode dialog is open, and updated `lo_health` guidance accordingly.
 
 ## [0.12.0] — 2026-12-27
 
@@ -51,32 +91,35 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Fixed `mcp/test_mcp_protocol.py` under LibreOffice 26.2's Windows Python where `sys.executable` points to the `python-core-*` directory, and strengthened handshake/schema assertions.
 - Updated `scripts/gen_mcp_tools_doc.py` to emit a single top-level **Agent Feedback Requirement** callout in `docs/MCP-TOOLS.md` while keeping the live `tools/list` payload carrying `FEEDBACK_NOTE` on every tool, and regenerated `docs/MCP-TOOLS.md`. Covered by `tests/test_agent_feedback.py`.
 
-### Fixed — `list_documents` always raised `NameError`
+## [0.11.1] — 2026-12-16
 
-It delegated to `tool_lo_status`, which lives in `shared_recovery.py` and was
-never imported into `shared_lifecycle.py`, so every call failed with
-`name 'tool_lo_status' is not defined`. Both tools now build the list with a
-shared `_open_docs_info()` helper in `core.py`, and `list_documents` returns
-just `{"documents": [...]}`, as its description says, instead of the whole
-`lo_status` payload. A new offline test, `tests/test_global_names.py`, checks
-that every global name a server function references resolves, which catches
-this class of bug across all tools.
+### Fixed & Improved
 
-### Fixed — `lo_status` / `list_documents` crashed while a chart was open
+- **`calc_format_cells_advanced` parity:** Mirrored `writing_mode` (`"rtl"` / `"ltr"` / `"page"`) and cell border padding (`padding_mm`, `padding_v_mm`, `padding_h_mm`) onto `calc_format_cells_advanced` via a shared helper with `calc_format_range`.
+- **`calc_set_print_setup` header/footer toggles:** Added `header_on` and `footer_on` booleans directly to `calc_set_print_setup` (matching `calc_page_setup`).
+- **Prompt argument defaults (`prompts/get`):** `start_document` and `finish_document` now substitute `(unspecified)` for omitted optional arguments instead of leaving raw `{kind}`, `{about}`, or `{purpose}` placeholders.
 
-A chart being edited in place is listed among the desktop's documents, and its
-`getTitle()` resolves to `XChartDocument.getTitle()`, which returns the title
-*shape*, not a string. Serialising the reply then failed with
-`'NoneType' object has no attribute '__name__'`. The document title now falls
-back to the frame title, then the URL, then `"?"`.
+## [0.11.0] — 2026-12-15
 
-### Fixed — offline tests could reach a real LibreOffice
+### Added — Google Antigravity & Claude Code plugin bundles + workflow skills
 
-Every `tools/call` runs inside an undo context on the current document, so
-`tests/test_action_summary.py` and `mcp/test_reconnect.py` connected to a
-running office, or auto-launched one. On Linux the launch is absorbed by an
-already-open office, which then keeps a `localhost:2002` acceptor open. Both
-now stub `_connect`. `test_reconnect.py` also expects the `arg_sep` state key.
+- **Google Antigravity plugin bundle:** Added `.antigravity-plugin/plugin.json`, `.antigravity-plugin/README.md`, root `mcp_config.json` (server key `lo` -> `node ${PLUGIN_ROOT}/mcpb/index.js`), `assets/logo.png`, and `docs/ANTIGRAVITY-SUBMISSION.md`.
+- **Bundled workflow skills (`skills/`):** Added `skills/libreoffice-documents/SKILL.md` and `skills/libreoffice-spreadsheets/SKILL.md` shared by Antigravity and Claude Code.
+
+### Changed
+
+- Updated `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `.mcp.json` to use the cross-platform `node ${CLAUDE_PLUGIN_ROOT}/mcpb/index.js` launcher.
+- Extended `scripts/stamp_version.py` to stamp `.antigravity-plugin/plugin.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` alongside `mcp/libreoffice_mcp.py`, `mcpb/manifest.json`, and `ext/description.xml`.
+
+## [0.10.2] — 2026-11-26
+
+### Added & Changed — Full tool advertisement (`220` → `222` tools)
+
+- **All registered tools advertised by default:** Added all registered tools to `BASIC_TOOLS` in `mcp/loconn/registry.py` so MCP clients see the full tool catalog directly without needing `dispatch` discovery.
+- **RTL/CTL, Calc formulas, table styles & lifecycle:** Fixed RTL/CTL typography and text direction handling across Writer tools, improved Calc formula separator normalization across locales, handled `no_document` cleanly in `document_lifecycle`, and added/updated Writer table style support.
+- **Fixed — `list_documents` always raised `NameError`:** Routed both `list_documents` and `lo_status` through a shared `_open_docs_info()` helper in `core.py` (`list_documents` now returns `{"documents": [...]}`), and added `tests/test_global_names.py` to catch unresolved global names across all tools.
+- **Fixed — `lo_status` / `list_documents` crashed while a chart was open:** Kept document titles JSON-safe when `XChartDocument.getTitle()` returns a shape instead of a string.
+- **Fixed — offline tests could reach a real LibreOffice:** Stubbed `_connect` in `tests/test_action_summary.py` and `mcp/test_reconnect.py`.
 
 ## [0.10.1] — 2026-11-18
 
@@ -84,25 +127,25 @@ Minor patch addressing CTL/RTL typography synchronization, Calc print setup cons
 
 ### Fixed & Improved
 
-- **CTL/RTL Typography Synchronization (`writer_format_document`, `calc_set_document_defaults`)**:
+- **CTL/RTL Typography Synchronization (`writer_format_document`, `calc_set_document_defaults`):**
   - `writer_format_document` now synchronizes `CharFontNameComplex` / `CharFontNameAsian` and `CharHeightComplex` / `CharHeightAsian` on `Standard`, `Text body`, and `Heading 1–3` styles so Arabic/RTL text inherits the exact same font and size as Latin text.
   - Added `calc_set_document_defaults` to apply workbook-wide base font and size to the `Default` cell style across Western, Complex (CTL/RTL), and Asian scripts.
-- **Consolidated Calc Print Setup (`calc_set_print_setup`)**:
+- **Consolidated Calc Print Setup (`calc_set_print_setup`):**
   - Added `calc_set_print_setup` to configure print area, `fit_to_pages_wide`, `fit_to_pages_tall`, `orientation` (`landscape`/`portrait`), `paper`, and repeating `title_rows`/`title_columns` in a single call.
-- **Writer Structural & Formatting Enhancements**:
+- **Writer Structural & Formatting Enhancements:**
   - Added `underline` support to `writer_format_text`.
-  - Added `keep_with_next` (`ParaKeepTogether`) to `writer_format_paragraphs` for preventing orphan headings.
-  - Added `line_spacing` (`LineSpacing` proportional %) to `writer_format_paragraphs`.
-  - Exposed `writer_set_page_margins` (`set_margins`) and `writer_set_document_defaults` in the `basic` everyday tool tier.
-- **Safe Tool Inspection (`dispatch describe`)**:
+  - Added `keep_with_next` (`ParaKeepTogether`) to `writer_format_paragraph` for preventing orphan headings.
+  - Added `line_spacing` (`LineSpacing` proportional %) to `writer_format_paragraph`.
+  - Exposed `writer_set_page_style` and `writer_set_document_defaults` in the default tool tier.
+- **Safe Tool Inspection (`dispatch describe`):**
   - `dispatch` with `tool='describe'` safely returns a tool's description, schema, and advertised status without executing it or causing unintended document mutations.
-- **Template Saving & Navigation**:
+- **Template Saving & Navigation:**
   - Added template filter mappings `("writer", "ott")` -> `writer8_template` and `("calc", "ots")` -> `calc8_template` to `_FILTERS`.
   - Fixed `list_documents` referencing `tool_lo_status` across module boundaries.
 
 ## [0.10.0] — 2026-09-10
 
-Closes [#15](https://github.com/swe-sanad/LibreOffice-Claude-Connector/issues/15):
+Closes [#15](https://github.com/swe-sanad/LibreOffice-MCP/issues/15):
 the Writer gaps that made an agent restructuring a real CV in place give up on
 the discrete tools and write one `uno_exec` script. 218 → **220 tools** (74
 advertised). The issue's acceptance scenario now runs with zero `uno_exec`

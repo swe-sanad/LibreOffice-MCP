@@ -1,9 +1,5 @@
-Claude Connector brings Anthropic's Claude AI into LibreOffice Calc and Writer.
+Claude Connector brings AI editing and flag-free MCP automation into LibreOffice Calc and Writer.
 
-Select cells in Calc or text in Writer, choose "Claude > Transform Selection with
-Claude", type an instruction, and Claude rewrites the selection in place. In Writer
-with no selection, it generates text at the cursor instead.
+In-app AI tools (menu, toolbar, and Sidebar panel): select cells in Calc or text in Writer, choose "Claude > Transform Selection with Claude" (or quick actions: Summarize, Translate, Fix Grammar & Spelling, Generate Formula, Explain Range), and apply results in place. Supports Anthropic's Claude API directly as well as OpenAI-compatible local/cloud endpoints (Ollama, LM Studio, OpenRouter, etc.) using only Python's standard library.
 
-The connector talks to the Anthropic Messages API directly using only Python's
-standard library (no extra packages to install). Your API key is stored encrypted
-per-user (Windows DPAPI) and is never written to any config file. Licensed MIT.
+Flag-free MCP bridge: opens a local, per-user named pipe at startup (disable anytime with CLAUDE_AGENT_ACCEPTOR=0) so external MCP clients can connect without launching LibreOffice with socket flags. Your API key is stored locally (encrypted per-user via Windows DPAPI on Windows) and is never written to JSON config files. Licensed MIT.

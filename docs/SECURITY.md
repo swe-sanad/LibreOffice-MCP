@@ -6,15 +6,21 @@ the security posture is deliberately simple and honest.
 ## What an agent can do once connected
 
 **Everything the user can do in LibreOffice.** The tools read and write
-documents, run embedded Basic macros (`run_macro`), and can execute arbitrary
-Python against the office via `uno_exec`. There is no capability sandbox — the
-escape hatch is an intentional feature of the product. Treat granting an agent
-access the same way you would treat handing someone your keyboard.
+documents, run embedded Basic and Python macros (`run_macro`,
+`run_python_macro`), read/post-process/render local PDFs (`export_document`,
+`inspect_pdf`, `render_pdf_pages`), and can execute arbitrary Python against
+the office via `uno_exec`. There is no capability sandbox — the escape hatch is
+an intentional feature of the product. Treat granting an agent access the same
+way you would treat handing someone your keyboard.
 
-There is **no telemetry** and **no network egress** from the MCP server itself:
-it is standard-library-only Python talking to LibreOffice over a local
-transport. (The separate in-app `.oxt` extension calls the Claude API only when
-*you* invoke a Claude menu command, using *your* API key — see the README.)
+There is **no telemetry** and **no network egress** from the MCP server code
+itself: it is standard-library-only Python talking to LibreOffice over a local
+transport. (Note: `SERVER_INSTRUCTIONS` and tool descriptions invite the calling
+agent to check `github.com/swe-sanad/LibreOffice-MCP/releases` and report issues
+on GitHub when appropriate; the server itself makes zero outbound requests. The
+separate in-app `.oxt` extension calls your configured Anthropic or
+OpenAI-compatible endpoint only when *you* invoke an in-app AI command — see the
+README.)
 
 ## Transports, weakest-binding-last
 
@@ -56,6 +62,7 @@ without any flags.
 
 ## Reporting
 
-Security issues: open a GitHub issue, or email the address in the manifest
-`author` field. This is a personal open-source project (MIT); there is no
-formal SLA, but reports are welcome and will be addressed.
+Security issues: open a GitHub issue at
+`https://github.com/swe-sanad/LibreOffice-MCP/issues`, or email
+`sanad.arousi@gmail.com`. This is a personal open-source project (MIT); there is
+no formal SLA, but reports are welcome and will be addressed.

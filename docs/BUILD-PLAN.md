@@ -1,5 +1,11 @@
 # LibreOffice ↔ Claude Connector — Build Plan
 
+> **Historical document (2026-07-10).** This was the initial Phase 0–7 plan for
+> the `.oxt` extension before the MCP server, Sidebar panel, OpenAI-compatible
+> provider, and MIT relicense (`v0.6.1`) landed. For current architecture and
+> status, see [`README.md`](../README.md), [`ARCHITECTURE.md`](ARCHITECTURE.md),
+> and [`CHANGELOG.md`](../CHANGELOG.md).
+
 *Derived from the fact-checked findings in [RESEARCH.md](RESEARCH.md). Phased so each step
 produces something observable before the next adds complexity.*
 

@@ -1,5 +1,13 @@
 # Competitor study — Nelson MCP and WriterAgent, read first-hand
 
+> **Point-in-time study (2026-07-26, measured when this repo had ~7k LOC and 174 tools).**
+> Many of §4's recommendations have since shipped: **`SERVER_INSTRUCTIONS` in
+> `initialize`**, **full tool advertisement** (v0.10.2 resolved the partial-tier
+> discoverability hazard analyzed in §1 by advertising all 226 tools directly),
+> **structured errors** `{code, error_type, message, hint, retryable}`, **Impress
+> (19 tools) + Draw (7 tools)** (4-app coverage), and modular packaging
+> (`mcp/loconn/`, ~14.6k LOC). Kept verbatim below as a historical benchmark.
+
 **Date:** 2026-07-26 · **Method:** both repositories cloned and read at
 `quazardous/nelson-mcp` and `KeithCu/writeragent` (shallow clones, source read
 only, nothing executed). Supersedes the second-hand triage in

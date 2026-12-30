@@ -1,13 +1,18 @@
 # Upstream parity — pruning the sibling LibreOffice-MCP projects
 
-> **Superseded in part by [`COMPETITOR-STUDY.md`](COMPETITOR-STUDY.md)
-> (2026-07-26)**, which read Nelson and WriterAgent first-hand from cloned
-> source. It corrects three things below: their scale is an order of magnitude
-> larger than implied, the stdlib-only "strategic fork" rests on a false premise
-> (WriterAgent runs its data-science layer in a Docker sidecar, not in
-> LibreOffice's Python), and "supersede all five" is not a realistic goal.
-> Where the two documents disagree, the study wins — it was measured, this was
-> enumerated.
+> **Historical snapshot (2026-07; superseded in part by [`COMPETITOR-STUDY.md`](COMPETITOR-STUDY.md)).**
+> Since this document was written (at 170 tools), **Impress (19 tools)**,
+> **Draw (7 tools)**, **structured errors** (`_classify_error`), **`lo_health` /
+> `lo_recover`**, **`SERVER_INSTRUCTIONS` + `PROMPTS`**, **full tool
+> advertisement** (all 226 tools by default), and **zero-dep PDF
+> post-processing / inspection / rendering** have all shipped. See
+> [`../TODO.md`](../TODO.md) for what remains open (Base, HTTP transport,
+> per-call `_document`).
+>
+> `COMPETITOR-STUDY.md` also corrects three earlier assumptions below: sibling
+> scale is an order of magnitude larger, WriterAgent runs its data-science layer
+> in a Docker sidecar rather than LibreOffice's Python, and "supersede all five"
+> is not the goal.
 
 Goal: **absorb the useful capabilities of the sibling LibreOffice-MCP projects
 into this one, and supersede them.** This tracks what's been pulled in, what was

@@ -1,5 +1,11 @@
 # Plan — `.oxt` 0.2.0: the agent-acceptor extension (concrete, file-by-file)
 
+> **Status: SHIPPED in v0.7.0** (`src/agent_acceptor.py`, `ext/Jobs.xcu`,
+> `scripts/run_acceptor_test.ps1`, pipe → socket → auto-launch ladder in
+> `mcp/loconn/core.py`). Kept for historical design context; see
+> [`SECURITY.md`](SECURITY.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for
+> current documentation.
+
 **Goal:** every running LibreOffice is reachable by the MCP server the moment it
 starts — including instances the user opened normally — with no flags, no ports,
 no TCP. Closes the one gap left after v0.6.0's auto-launch (a listenerless

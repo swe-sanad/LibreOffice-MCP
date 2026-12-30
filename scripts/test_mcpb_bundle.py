@@ -86,14 +86,15 @@ def main():
               "initialize", "server version %s" % init.get("serverInfo", {}).get("version"))
         tools = replies.get(1, {}).get("result", {}).get("tools", [])
         names = {t["name"] for t in tools}
-        # default tier: a small everyday set, with dispatch as the way to the rest
-        check(20 <= len(tools) <= 60, "tools/list (default tier)",
+        # All registered tools are advertised directly by default since v0.10.2.
+        check(len(tools) >= 220, "tools/list (default advertised)",
               "%d tools" % len(tools))
         check("dispatch" in names, "dispatch advertised",
-              "the escape hatch to the unadvertised tools")
+              "grouped catalog and side-effect-free schema lookup")
         for name in ("lo_status", "calc_overview", "calc_format_table",
-                     "writer_format_document"):
-            check(name in names, "everyday tool %s advertised" % name)
+                     "writer_format_document", "writer_build_document",
+                     "calc_write_table", "inspect_pdf", "render_pdf_pages"):
+            check(name in names, "tool %s advertised" % name)
         check(any(f.endswith(".oxt") for f in zipfile.ZipFile(bundle).namelist()),
               "agent-acceptor .oxt bundled")
         if live:
@@ -123,7 +124,7 @@ def main():
                     continue
                 if msg.get("id") == 1:
                     n_full = len(msg.get("result", {}).get("tools", []))
-        check(n_full > len(tools), "tools/list (all-tools checkbox)",
+        check(n_full >= len(tools) and n_full >= 220, "tools/list (all-tools checkbox)",
               "%d tools vs %d default" % (n_full, len(tools)))
 
         if not ok:

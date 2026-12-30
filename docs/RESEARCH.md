@@ -1,5 +1,10 @@
 # LibreOffice ↔ Claude Connector — Fact-Checked Research Report
 
+> **Historical pre-build research (2026-07-09).** Compiled before building the
+> `.oxt` extension and the MCP server. Kept for reference on UNO APIs, bundled
+> Python constraints, and packaging fundamentals; see [`ARCHITECTURE.md`](ARCHITECTURE.md)
+> and [`README.md`](../README.md) for current implementation details.
+
 *Compiled 2026-07-09. Every load-bearing claim below was independently verified with a
 3-vote adversarial fact-check (24 of 25 claims confirmed unanimously; 1 overreach refuted).
 Sources are listed at the end of each section and consolidated at the bottom.*

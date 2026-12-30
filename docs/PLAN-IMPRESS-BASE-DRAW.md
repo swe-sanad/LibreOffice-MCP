@@ -1,20 +1,15 @@
 # Deferred apps — Impress, Draw, Base
 
-> **Impress: IN PROGRESS / landed as an MVP** — the 12-tool `impress_*` family is
-> built; see [`PLAN-IMPRESS-MVP.md`](PLAN-IMPRESS-MVP.md) for the concrete design,
-> the live Phase-0 findings, and what is deferred to the next increment
-> (transitions, animations, slideshow, PNG export, tables, charts). **Draw and
-> Base remain deferred as below.**
+> **Status update (v0.9.8+):** **Impress (19 tools)** and **Draw (7 tools)** are
+> **SHIPPED** (`mcp/loconn/tools/impress.py`, `mcp/loconn/tools/draw.py`, live-tested
+> by `tests/integration/test_impress_uno.py` and `test_draw_uno.py` — including
+> slides, layouts, notes, tables, charts, backgrounds, transitions, per-object
+> animations, slideshow control, and PNG/SVG export). **Only LibreOffice Base
+> remains deferred.** The design notes below are preserved as historical rationale.
 
-**Status:** deliberately not started. Each needs its own working session; none of
-them is a "add a few tools to the Writer/Calc surface" job. Recorded here so the
-decision is not re-argued from intuition, and so whoever picks it up starts from
-the actual shape of the problem.
-
-Current surface covers **Writer and Calc only**. Both sibling projects
-(`quazardous/nelson-mcp`, `KeithCu/writeragent`) cover all four applications —
-see [`COMPETITOR-STUDY.md`](COMPETITOR-STUDY.md). This is our largest
-user-facing gap against them.
+*Historical note written before Impress & Draw shipped:* Each app needed its own
+working session rather than bolting tools onto Writer/Calc. Recorded here so the
+decision is not re-argued from intuition.
 
 ## Priority when we do pick this up
 

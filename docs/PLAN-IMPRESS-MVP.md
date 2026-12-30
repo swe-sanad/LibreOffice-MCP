@@ -1,9 +1,12 @@
 # Impress MVP — concrete design
 
+> **Status: SHIPPED (v0.9.8+)** — all 19 `impress_*` tools (`mcp/loconn/tools/impress.py`)
+> and 7 `draw_*` tools (`mcp/loconn/tools/draw.py`) are live and advertised by
+> default. Kept for the Phase-0 UNO probe findings and design rationale.
+
 Realizes **Priority 1** of [`PLAN-IMPRESS-BASE-DRAW.md`](PLAN-IMPRESS-BASE-DRAW.md)
 (Impress: highest value, lowest risk). That doc argues *why* and *when*; this one
-is the *what* and *how* for the first shippable increment. Base and Draw stay
-deferred there.
+is the *what* and *how* for the first shippable increment. Base stays deferred there.
 
 **Date:** 2026-08-06 · **Branch:** `claude/focused-kepler-a4d52b`
 
