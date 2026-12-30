@@ -60,40 +60,41 @@ def tool_writer_insert_paragraphs(args):
     text, cursor = _paragraph_before(doc, at)
     from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
     bullet = number = None
-    for k, item in enumerate(items):
-        if isinstance(item, str):
-            item = {"text": item}
-        if k:
-            text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
-            cursor.collapseToEnd()
-            try:
-                cursor.setAllPropertiesToDefault()   # no inherited spacing/runs
-            except Exception:
-                pass
-        cursor.ParaStyleName = item.get("style") or "Standard"
-        lst = item.get("list")
-        if not lst:
-            try:
-                cursor.NumberingStyleName = ""   # the split paragraph keeps the
-            except Exception:                    # neighbour's list otherwise
-                pass
-        else:
-            if lst in ("bullet", "number"):
-                if lst == "bullet":
-                    bullet = bullet or _make_numbering_rules(doc, False)
-                    cursor.NumberingRules = bullet
-                else:
-                    number = number or _make_numbering_rules(doc, True)
-                    cursor.NumberingRules = number
+    with _lock_controllers(doc):
+        for k, item in enumerate(items):
+            if isinstance(item, str):
+                item = {"text": item}
+            if k:
+                text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+                cursor.collapseToEnd()
+                try:
+                    cursor.setAllPropertiesToDefault()   # no inherited spacing/runs
+                except Exception:
+                    pass
+            cursor.ParaStyleName = item.get("style") or "Standard"
+            lst = item.get("list")
+            if not lst:
+                try:
+                    cursor.NumberingStyleName = ""   # the split paragraph keeps the
+                except Exception:                    # neighbour's list otherwise
+                    pass
             else:
-                cursor.NumberingStyleName = str(lst)
-            cursor.NumberingLevel = int(item.get("level", 0))
-        if "space_above_mm" in item:
-            cursor.ParaTopMargin = _mm100(item["space_above_mm"])
-        if "space_below_mm" in item:
-            cursor.ParaBottomMargin = _mm100(item["space_below_mm"])
-        _insert_runs(text, cursor, str(item.get("text", "")),
-                     item.get("markup", markup))
+                if lst in ("bullet", "number"):
+                    if lst == "bullet":
+                        bullet = bullet or _make_numbering_rules(doc, False)
+                        cursor.NumberingRules = bullet
+                    else:
+                        number = number or _make_numbering_rules(doc, True)
+                        cursor.NumberingRules = number
+                else:
+                    cursor.NumberingStyleName = str(lst)
+                cursor.NumberingLevel = int(item.get("level", 0))
+            if "space_above_mm" in item:
+                cursor.ParaTopMargin = _mm100(item["space_above_mm"])
+            if "space_below_mm" in item:
+                cursor.ParaBottomMargin = _mm100(item["space_below_mm"])
+            _insert_runs(text, cursor, str(item.get("text", "")),
+                         item.get("markup", markup))
     return {"inserted": len(items), "at_index": at,
             "next_index": at + len(items)}
 
@@ -437,27 +438,78 @@ def tool_writer_delete_paragraphs(args):
 
 def tool_writer_page_map(_args):
     """Which body paragraphs fall on which page — for fit-to-N-pages work.
-    Walks the view cursor to each paragraph start (needs a view; O(paragraphs))."""
+    Walks the view cursor to each paragraph start (needs a view; O(paragraphs))
+    and collects best-effort vertical fill and orphan-heading warnings."""
     doc = _require_writer()
     ctrl = doc.getCurrentController()
     if ctrl is None:
         raise RuntimeError("No view on this document (headless without a "
                            "controller) — page positions need a layout.")
     vc = ctrl.getViewCursor()
+    # Best-effort body height for fill_pct estimation
+    body_h_mm100 = None
+    try:
+        ps = doc.getStyleFamilies().getByName("PageStyles").getByName("Standard")
+        body_h_mm100 = max(1, int(ps.Height) - int(ps.TopMargin) - int(ps.BottomMargin))
+    except Exception:
+        pass
+
     pages = []
     for i, para in _writer_paragraphs(doc):
         vc.gotoRange(para.getStart(), False)
         page = int(vc.getPage())
+        y_pos = None
+        try:
+            y_pos = int(vc.getPosition().Y)
+        except Exception:
+            pass
+        style = ""
+        try:
+            style = str(para.ParaStyleName or "")
+        except Exception:
+            pass
         if pages and pages[-1]["page"] == page:
-            pages[-1]["last_paragraph_index"] = i
+            entry = pages[-1]
+            entry["last_paragraph_index"] = i
+            entry["paragraph_count"] += 1
+            entry["last_style"] = style
+            if y_pos is not None:
+                entry["_min_y"] = min(entry["_min_y"], y_pos) if entry["_min_y"] is not None else y_pos
+                entry["_max_y"] = max(entry["_max_y"], y_pos) if entry["_max_y"] is not None else y_pos
         else:
-            pages.append({"page": page, "first_paragraph_index": i,
-                          "last_paragraph_index": i})
+            pages.append({
+                "page": page,
+                "first_paragraph_index": i,
+                "last_paragraph_index": i,
+                "paragraph_count": 1,
+                "first_style": style,
+                "last_style": style,
+                "_min_y": y_pos,
+                "_max_y": y_pos,
+            })
+
     try:
         page_count = int(ctrl.PageCount)
     except Exception:
         page_count = len(pages)
-    return {"pages": pages, "page_count": page_count}
+
+    warnings = []
+    for idx, entry in enumerate(pages):
+        min_y = entry.pop("_min_y", None)
+        max_y = entry.pop("_max_y", None)
+        if min_y is not None and max_y is not None and body_h_mm100:
+            span = max(0, max_y - min_y)
+            entry["fill_pct"] = min(100, int(round((span / float(body_h_mm100)) * 100.0)))
+        if idx < len(pages) - 1 and entry.get("last_style", "").lower().startswith("heading"):
+            warnings.append("Page %d ends with a heading (%s, paragraph %d) — possible orphan heading."
+                            % (entry["page"], entry["last_style"], entry["last_paragraph_index"]))
+    if page_count > 1 and pages:
+        last = pages[-1]
+        if last.get("paragraph_count", 0) <= 2 and last.get("fill_pct", 100) < 12:
+            warnings.append("Page %d has only %d paragraph(s) (~%d%% vertical span) — possible spillover page."
+                            % (last["page"], last["paragraph_count"], last.get("fill_pct", 0)))
+
+    return {"pages": pages, "page_count": page_count, "warnings": warnings}
 
 
 def tool_writer_track_changes(args):

@@ -362,6 +362,9 @@ def tool_export_document(args):
                 acroform_font=post_font,
                 preserve_pdfa_ua=bool(args.get("pdfa") or args.get("pdfua")),
             )
+        if args.get("verify") and not (args.get("password") or args.get("owner_password")):
+            from .shared_pdf import inspect_pdf_file
+            out["audit"] = inspect_pdf_file(path, compact=True)
         return out
     if fmt == "csv":
         delim = args.get("delimiter", ",")
@@ -511,6 +514,7 @@ TOOL_DEFS = [
                              "viewer_direction": dict(_STR, enum=["r2l", "l2r"], description="PDF /ViewerPreferences /Direction ('r2l' or 'l2r') applied via incremental update"),
                              "rtl_annots": dict(_BOOL, description="reorder page /Annots top-to-bottom, right-to-left (row tolerance ~5 pt) and set /Tabs /R if unset"),
                              "acroform_font": dict(_STR, description="path to a .ttf file or system font family name (e.g. 'Arial', 'Tahoma', 'Amiri') to embed as a Type0/CIDFontType2 font in /AcroForm /DR /Font with /DA updates and ToUnicode CMap"),
+                             "verify": dict(_BOOL, description="run inspect_pdf right after PDF export and include a compact 'audit' summary (page_count, fonts, page_size_mm, tagged, lang, viewer_direction)"),
                              "delimiter": dict(_STR, description="CSV field delimiter (default ',')"),
                              "quote": dict(_STR, description="CSV text delimiter (default '\"')")},
                             ["path"])},

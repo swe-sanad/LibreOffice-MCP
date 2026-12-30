@@ -24,7 +24,7 @@ from loconn import tools as _tools           # noqa: E402,F401 - self-registerin
 globals().update({"tool_" + _n: _f for _n, _f in TOOLS.items()})
 
 SERVER_NAME = "libreoffice"
-SERVER_VERSION = "0.12.3"
+SERVER_VERSION = "0.13.0"
 DEFAULT_PROTOCOL = "2024-11-05"
 
 # TOOLS, TOOL_DEFS, _BASIC_TOOLS, _NO_UNDO, _full_tier, _advertised_tools all
@@ -71,6 +71,16 @@ is ambiguous, ask a single specific question instead of guessing.
 BEFORE ANY LARGE OR DESTRUCTIVE EDIT, call checkpoint_document. LibreOffice does
 NOT record bulk cell-range writes for undo, so Ctrl+Z will not bring back data
 that calc_write_range overwrote — a checkpoint is the only way back.
+
+SPEED & PDF VERIFICATION:
+Prefer `batch` (with `compact=true`) for multi-step edits, `writer_build_document`
+for multi-section Writer documents, one-shot styling parameters on
+`writer_insert_table`, and `calc_write_table` for formatted Calc tables — this
+collapses dozens of slow turn-by-turn calls into a single lockControllers() pass.
+To verify exported PDFs deterministically without desktop screenshots, pass
+`verify=true` to `export_document`, use `inspect_pdf` (with `assert`) for page
+count/geometry/fonts/tags/links/AcroForm checks, `writer_page_map` for layout
+fill & spillover warnings, and `render_pdf_pages` for per-page PNG renders.
 
 All registered tools are advertised directly by default (`LO_TOOLS`). `dispatch`
 with tool='list' / tool='describe' provides a compact grouped catalog and

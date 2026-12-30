@@ -544,34 +544,85 @@ def tool_insert_ole_object(args):
 def tool_batch(args):
     """Run several tool calls in one round-trip. 'operations' is a list of
     {tool, args}; returns each result/error in order. stop_on_error (default
-    true) halts on the first failure. Nesting 'batch' is rejected."""
+    true) halts on the first failure. Wraps the batch in a single
+    lockControllers() and undo context to eliminate per-op repaint and IPC
+    overhead. Pass compact=true for a small summary payload. Nesting 'batch'
+    is rejected."""
     ops = args.get("operations") or []
     stop = bool(args.get("stop_on_error", True))
+    compact = bool(args.get("compact", False))
     results = []
-    for op in ops:
-        name = op.get("tool")
-        a = op.get("args") or {}
-        if name == "batch":
-            results.append({"tool": name, "ok": False, "error": "batch cannot nest"})
-            if stop:
-                break
-            continue
-        fn = TOOLS.get(name)
-        if fn is None:
-            results.append({"tool": name, "ok": False, "error": "unknown tool"})
-            if stop:
-                break
-            continue
+
+    # Best-effort: grab the active doc once to lock controllers and group undo
+    # across the entire batch (still works if no doc is open yet, e.g. op 0 is
+    # create_document).
+    doc = None
+    try:
+        doc = _current_doc()
+    except Exception:
+        pass
+    has_mutating = any(
+        (op.get("tool") not in _NO_UNDO) and (op.get("tool") in TOOLS)
+        for op in ops
+    )
+    undo_mgr = None
+    if doc is not None and has_mutating:
         try:
-            results.append({"tool": name, "ok": True,
-                            "result": _call_with_reconnect(fn, a, name)})
-        except Exception as exc:  # surface, don't abort the whole batch silently
-            results.append({"tool": name, "ok": False,
-                            "error": "%s: %s" % (type(exc).__name__, exc)})
-            if stop:
+            undo_mgr = doc.getUndoManager()
+            undo_mgr.enterUndoContext("Claude: batch")
+        except Exception:
+            undo_mgr = None
+
+    try:
+        with _lock_controllers(doc):
+            for op in ops:
+                name = op.get("tool")
+                a = op.get("args") or {}
+                if name == "batch":
+                    results.append({"tool": name, "ok": False, "error": "batch cannot nest"})
+                    if stop:
+                        break
+                    continue
+                fn = TOOLS.get(name)
+                if fn is None:
+                    results.append({"tool": name, "ok": False, "error": "unknown tool"})
+                    if stop:
+                        break
+                    continue
+                try:
+                    # Run directly without opening a redundant nested undo context
+                    # per op; still reconnect once if the UNO bridge died.
+                    try:
+                        res = fn(a)
+                    except Exception as exc:
+                        if not _is_connection_error(exc):
+                            raise
+                        _log("UNO bridge lost (%s) - reconnecting and retrying once" % exc)
+                        _reset_connection()
+                        res = fn(a)
+                    if name and name not in _NO_UNDO:
+                        _note_our_edit()
+                    results.append({"tool": name, "ok": True, "result": res})
+                except Exception as exc:  # surface, don't abort the whole batch silently
+                    results.append({"tool": name, "ok": False,
+                                    "error": "%s: %s" % (type(exc).__name__, exc)})
+                    if stop:
+                        break
+    finally:
+        _leave_undo(undo_mgr)
+
+    all_ok = all(r["ok"] for r in results)
+    if compact:
+        errors = [{"index": i, "tool": r["tool"], "error": r["error"]}
+                  for i, r in enumerate(results) if not r["ok"]]
+        last_res = None
+        for r in reversed(results):
+            if r["ok"]:
+                last_res = {"tool": r["tool"], "result": r["result"]}
                 break
-    return {"results": results, "count": len(results),
-            "ok": all(r["ok"] for r in results)}
+        return {"count": len(results), "ok": all_ok,
+                "last_result": last_res, "errors": errors}
+    return {"results": results, "count": len(results), "ok": all_ok}
 
 
 TOOL_DEFS = [
@@ -628,11 +679,12 @@ TOOL_DEFS = [
                              "clsid": dict(_STR, description="explicit component CLSID"),
                              "sheet": _SHEET, "width_mm": _NUM, "height_mm": _NUM})},
     {"name": "batch",
-     "description": "Run several tool calls in one round-trip. 'operations' is a list of {tool, args}; returns each result/error in order. stop_on_error (default true) halts on the first failure. Cuts latency on long multi-step document builds.",
+     "description": "Run several tool calls in one round-trip inside a single lockControllers() and undo context. 'operations' is a list of {tool, args}; stop_on_error (default true) halts on the first failure; compact=true returns only {count, ok, last_result, errors} to keep context small. Preferred over sequential single-tool calls for multi-step document builds.",
      "inputSchema": _schema({"operations": {"type": "array",
                                             "items": {"type": "object"},
                                             "description": "list of {tool, args}"},
-                             "stop_on_error": _BOOL},
+                             "stop_on_error": _BOOL,
+                             "compact": dict(_BOOL, description="return compact summary ({count, ok, last_result, errors}) instead of every op's full payload")},
                             ["operations"])},
     {"name": "run_python_macro",
      "description": "Invoke a PYTHON macro via the script provider (complements run_macro's Basic). 'name' is a full vnd.sun.star.script: URI, or 'file.py$function' resolved at 'location' (user/share/document; default user). Returns the macro's return value.",

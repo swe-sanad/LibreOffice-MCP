@@ -310,6 +310,37 @@ def _leave_undo(mgr):
             pass
 
 
+class _LockControllers:
+    """Context manager deferring live LibreOffice UI repaints/layout reflows
+    across multi-step mutations. Always unlocks in __exit__."""
+    __slots__ = ("_doc", "_locked")
+
+    def __init__(self, doc):
+        self._doc = doc
+        self._locked = False
+
+    def __enter__(self):
+        if self._doc is not None:
+            try:
+                self._doc.lockControllers()
+                self._locked = True
+            except Exception:
+                pass
+        return self
+
+    def __exit__(self, _exc_type, _exc, _tb):
+        if self._locked:
+            try:
+                self._doc.unlockControllers()
+            except Exception:
+                pass
+        return False
+
+
+def _lock_controllers(doc):
+    return _LockControllers(doc)
+
+
 def _call_with_reconnect(func, args, name=None):
     """Run a tool inside a single undo context; if the UNO bridge was lost since
     we cached the connection (LibreOffice restarted), drop the stale connection

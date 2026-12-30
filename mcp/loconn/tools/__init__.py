@@ -9,8 +9,10 @@ from . import calc_sheets  # noqa: F401
 from . import shared_automation  # noqa: F401
 from . import shared_forms  # noqa: F401
 from . import shared_lifecycle  # noqa: F401
+from . import shared_pdf  # noqa: F401
 from . import shared_properties  # noqa: F401
 from . import shared_recovery  # noqa: F401
+from . import writer_compose  # noqa: F401
 from . import writer_format  # noqa: F401
 from . import writer_structure  # noqa: F401
 from . import writer_tables  # noqa: F401

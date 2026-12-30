@@ -694,10 +694,11 @@ def tool_calc_import_csv(args):
                 out_row.append(float(s))
         grid.append(tuple(out_row))
 
-    target = sheet.getCellRangeByPosition(
-        addr.StartColumn, addr.StartRow,
-        addr.StartColumn + width - 1, addr.StartRow + len(rows) - 1)
-    target.setDataArray(tuple(grid))
+    with _lock_controllers(doc):
+        target = sheet.getCellRangeByPosition(
+            addr.StartColumn, addr.StartRow,
+            addr.StartColumn + width - 1, addr.StartRow + len(rows) - 1)
+        target.setDataArray(tuple(grid))
 
     out = {"imported": os.path.abspath(path), "sheet": sheet.getName(),
            "range": _addr_to_a1(target.getRangeAddress()),
@@ -763,6 +764,83 @@ def tool_calc_find(args):
             "truncated": len(found) >= limit,
             "searched": "style" if style else "text",
             "sheets_scanned": [s.getName() for s in targets]}
+
+
+def tool_calc_write_table(args):
+    """Write a 2-D table of values, optional footer/summary formulas, table
+    styling, column widths, and header freeze in ONE tool call inside
+    lockControllers()."""
+    ub = _bridge()
+    doc = _require_calc()
+    sheet = _resolve_sheet(doc, args.get("sheet"))
+    cells = args["cells"]
+    if not cells or not isinstance(cells, list):
+        raise RuntimeError("'cells' must be a non-empty 2-D array.")
+    nrows = len(cells)
+    ncols = max((len(r) for r in cells), default=0)
+    if ncols < 1:
+        raise RuntimeError("'cells' rows must be non-empty.")
+
+    start_cell = args.get("start_cell", "A1")
+    origin = sheet.getCellRangeByName(start_cell).getRangeAddress()
+    end_col = origin.StartColumn + ncols - 1
+    end_row = origin.StartRow + nrows - 1
+    a1_range = "%s%d:%s%d" % (
+        _col_letters(origin.StartColumn), origin.StartRow + 1,
+        _col_letters(end_col), end_row + 1,
+    )
+
+    # Pad any ragged rows to a rectangular grid for write_range_grid
+    rect = [list(r) + [""] * (ncols - len(r)) for r in cells]
+    formula_errors = []
+
+    with _lock_controllers(doc):
+        rng = sheet.getCellRangeByPosition(
+            origin.StartColumn, origin.StartRow, end_col, end_row)
+        ub.write_range_grid(rng, rect)
+
+        footer = args.get("footer_formulas") or {}
+        for f_range, f_grid in footer.items():
+            f_res = tool_calc_set_formulas({
+                "range": f_range,
+                "formulas": f_grid,
+                "sheet": sheet.getName(),
+            })
+            if f_res.get("errors"):
+                formula_errors.extend(f_res["errors"])
+
+        fmt_keys = ("preset", "header_bg", "header_fg", "zebra_bg", "even_row_bg",
+                    "odd_row_bg", "border_color", "header", "freeze", "auto_fit",
+                    "column_widths_mm")
+        fmt_args = {k: args[k] for k in fmt_keys if k in args}
+        if fmt_args:
+            fmt_args["range"] = a1_range
+            fmt_args["sheet"] = sheet.getName()
+            if "freeze_rows" in args and "freeze" not in fmt_args:
+                fmt_args["freeze"] = False
+            fmt_res = TOOLS["calc_format_table"](fmt_args)
+            applied = fmt_res.get("applied", [])
+        else:
+            applied = []
+
+        if args.get("freeze_rows") is not None or args.get("freeze_cols") is not None:
+            try:
+                ctrl = doc.getCurrentController()
+                ctrl.setActiveSheet(sheet)
+                ctrl.freezeAtPosition(
+                    int(args.get("freeze_cols", 0)),
+                    int(args.get("freeze_rows", 0)),
+                )
+                if "freeze" not in applied:
+                    applied.append("freeze")
+            except Exception:
+                pass
+
+    out = {"range": a1_range, "sheet": sheet.getName(),
+           "rows": nrows, "columns": ncols, "applied": applied}
+    if formula_errors:
+        out["formula_errors"] = formula_errors
+    return out
 
 
 TOOL_DEFS = [
@@ -900,8 +978,24 @@ TOOL_DEFS = [
                                               "items": {"type": ["string", "integer"]},
                                               "description": "columns to force as text without numeric coercion (0-based index, sheet column letter, or row-0 header name)"}},
                             ["path"])},
+    {"name": "calc_write_table",
+     "description": "Write a 2-D data table, optional footer_formulas ({'F31:F31': [['=SUM(F2:F30)']]}), table formatting preset/colors, explicit column_widths_mm (skipping slow OptimalWidth), and frozen header rows in ONE tool call inside lockControllers().",
+     "inputSchema": _schema({
+         "cells": _GRID,
+         "start_cell": dict(_STR, description="top-left cell (default 'A1')"),
+         "sheet": _SHEET,
+         "footer_formulas": {"type": "object",
+                             "description": "map of A1 range -> 2-D formula array to write after cells"},
+         "preset": dict(_STR, enum=["clean", "report", "financial", "neutral", "sanad"]),
+         "header_bg": _STR, "header_fg": _STR,
+         "zebra_bg": _STR, "even_row_bg": _STR, "odd_row_bg": _STR,
+         "border_color": _STR, "header": _BOOL, "freeze": _BOOL,
+         "auto_fit": _BOOL,
+         "column_widths_mm": {"type": "array", "items": _NUM},
+         "freeze_rows": _INT, "freeze_cols": _INT,
+     }, ["cells"])},
 ]
 
 register(globals(), TOOL_DEFS,
-         basic=['calc_clean_data', 'calc_find', 'calc_get_used_range', 'calc_import_csv', 'calc_overview', 'calc_read_range', 'calc_set_formulas', 'calc_sort_range', 'calc_write_range'],
+         basic=['calc_clean_data', 'calc_find', 'calc_get_used_range', 'calc_import_csv', 'calc_overview', 'calc_read_range', 'calc_set_formulas', 'calc_sort_range', 'calc_write_range', 'calc_write_table'],
          read_only=['calc_export_range', 'calc_find', 'calc_get_formulas', 'calc_get_used_range', 'calc_overview', 'calc_read_range', 'calc_recalculate', 'calc_select_range', 'read_spreadsheet'])

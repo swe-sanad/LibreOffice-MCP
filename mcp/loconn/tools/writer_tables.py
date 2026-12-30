@@ -10,59 +10,210 @@ from ..registry import register
 
 
 
+def _coerce_writer_cell(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return "" if value is None else str(value)
+
+
+def _apply_writer_table_formatting(table, args):
+    """Apply borders, header styling, zebra banding, padding, fonts, column
+    widths, and repeating header rows to a Writer TextTable using range-level
+    UNO calls instead of per-cell loops."""
+    applied = []
+    nrows = table.getRows().getCount()
+    ncols = table.getColumns().getCount()
+
+    if "border_width_pt" in args or "border_color" in args:
+        table.setPropertyValue(
+            "TableBorder2",
+            _full_grid_border(float(args.get("border_width_pt", 0.5)),
+                              args.get("border_color", "#000000")))
+        applied.append("border")
+
+    if args.get("font_name") or args.get("font_size") is not None or args.get("cell_padding_mm") is not None:
+        all_rng = table.getCellRangeByPosition(0, 0, ncols - 1, nrows - 1)
+        if args.get("font_name"):
+            fn = str(args["font_name"])
+            for p in ("CharFontName", "CharFontNameComplex", "CharFontNameAsian"):
+                try:
+                    all_rng.setPropertyValue(p, fn)
+                except Exception:
+                    pass
+            applied.append("font_name")
+        if args.get("font_size") is not None:
+            fs = float(args["font_size"])
+            for p in ("CharHeight", "CharHeightComplex", "CharHeightAsian"):
+                try:
+                    all_rng.setPropertyValue(p, fs)
+                except Exception:
+                    pass
+            applied.append("font_size")
+        if args.get("cell_padding_mm") is not None:
+            pad = _mm100(args["cell_padding_mm"])
+            for p in ("TopBorderDistance", "BottomBorderDistance",
+                      "LeftBorderDistance", "RightBorderDistance"):
+                try:
+                    all_rng.setPropertyValue(p, pad)
+                except Exception:
+                    pass
+            applied.append("cell_padding")
+
+    h_bg = args.get("header_background") or args.get("header_bg")
+    h_fg = args.get("header_font_color") or args.get("header_fg")
+    header = bool(args.get("header_bold")) or h_bg is not None or h_fg is not None
+    if header and nrows >= 1:
+        hdr = table.getCellRangeByPosition(0, 0, ncols - 1, 0)
+        if h_bg is not None:
+            hdr.BackColor = _hex_color(h_bg)
+            hdr.BackTransparent = False
+        if args.get("header_bold"):
+            hdr.CharWeight = 150.0
+            try:
+                hdr.CharWeightComplex = 150.0
+            except Exception:
+                pass
+        if h_fg is not None:
+            hdr.CharColor = _hex_color(h_fg)
+        applied.append("header_row")
+
+    zebra_bg = args.get("zebra_bg") or args.get("even_row_bg")
+    odd_bg = args.get("odd_row_bg")
+    if (zebra_bg or odd_bg) and nrows > 1:
+        z_col = _hex_color(zebra_bg) if zebra_bg else None
+        o_col = _hex_color(odd_bg) if odd_bg else None
+        if o_col is not None and z_col is not None:
+            # Fill entire body with odd_bg in ONE call, then stripe only even rows (2x fewer UNO calls)
+            body_rng = table.getCellRangeByPosition(0, 1, ncols - 1, nrows - 1)
+            body_rng.BackColor = o_col
+            body_rng.BackTransparent = False
+            for r in range(2, nrows, 2):
+                row_rng = table.getCellRangeByPosition(0, r, ncols - 1, r)
+                row_rng.BackColor = z_col
+                row_rng.BackTransparent = False
+        elif z_col is not None:
+            for r in range(2, nrows, 2):
+                row_rng = table.getCellRangeByPosition(0, r, ncols - 1, r)
+                row_rng.BackColor = z_col
+                row_rng.BackTransparent = False
+        else:
+            for r in range(1, nrows, 2):
+                row_rng = table.getCellRangeByPosition(0, r, ncols - 1, r)
+                row_rng.BackColor = o_col
+                row_rng.BackTransparent = False
+        applied.append("zebra")
+
+    widths = args.get("column_widths_pct")
+    if widths and ncols > 1:
+        if len(widths) != ncols:
+            raise RuntimeError("column_widths_pct length (%d) must match table columns (%d)."
+                               % (len(widths), ncols))
+        total = float(sum(float(w) for w in widths))
+        if total <= 0:
+            raise RuntimeError("column_widths_pct must sum to a positive number.")
+        rel_sum = int(table.TableColumnRelativeSum)
+        seps = list(table.TableColumnSeparators)
+        acc = 0.0
+        for i in range(min(len(seps), ncols - 1)):
+            acc += float(widths[i]) / total
+            seps[i].Position = max(1, min(rel_sum - 1, int(round(acc * rel_sum))))
+        table.TableColumnSeparators = tuple(seps)
+        applied.append("column_widths")
+
+    rep_rows = args.get("repeat_header_rows")
+    if rep_rows is not None:
+        n_rep = int(rep_rows)
+        table.RepeatHeadline = n_rep > 0
+        if n_rep > 0:
+            table.HeaderRowCount = n_rep
+        applied.append("repeat_header_rows")
+
+    return applied
+
+
 def tool_writer_insert_table(args):
     doc = _require_writer()
-    rows, cols = int(args["rows"]), int(args["columns"])
+    data = args.get("data")
+    rows = int(args["rows"]) if args.get("rows") is not None else (len(data) if data else 0)
+    cols = int(args["columns"]) if args.get("columns") is not None else (
+        max((len(r) for r in data), default=0) if data else 0)
     if rows < 1 or cols < 1:
         raise RuntimeError("rows and columns must be >= 1")
-    data = args.get("data")
     if data is not None and (len(data) > rows or any(len(r) > cols for r in data)):
         raise RuntimeError("data is larger than the table (%dx%d)." % (rows, cols))
 
-    table = doc.createInstance("com.sun.star.text.TextTable")
-    table.initialize(rows, cols)
+    with _lock_controllers(doc):
+        table = doc.createInstance("com.sun.star.text.TextTable")
+        table.initialize(rows, cols)
 
-    # Position: after a matched paragraph ('search'), after a body-paragraph
-    # index ('after_index'), or (default) at the document end.
-    text = doc.getText()
-    if args.get("search") or args.get("after_index") is not None:
-        from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
-        if args.get("search"):
-            rng = _writer_find_first(doc, args["search"],
-                                     args.get("match_case", False))
-            if rng is None:
-                raise RuntimeError("Search text %r not found." % args["search"])
-            # The match may live in a header/footer/table cell — anchor to ITS
-            # text object, not the body (body text here throws "End of content
-            # node doesn't have the proper start node").
-            anchor_text = rng.getText()
-            cursor = anchor_text.createTextCursorByRange(rng.getEnd())
-            cursor.gotoEndOfParagraph(False)
+        # Position: after a matched paragraph ('search'), after a body-paragraph
+        # index ('after_index'), or (default) at the document end.
+        text = doc.getText()
+        if args.get("search") or args.get("after_index") is not None:
+            from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
+            if args.get("search"):
+                rng = _writer_find_first(doc, args["search"],
+                                         args.get("match_case", False))
+                if rng is None:
+                    raise RuntimeError("Search text %r not found." % args["search"])
+                # The match may live in a header/footer/table cell — anchor to ITS
+                # text object, not the body (body text here throws "End of content
+                # node doesn't have the proper start node").
+                anchor_text = rng.getText()
+                cursor = anchor_text.createTextCursorByRange(rng.getEnd())
+                cursor.gotoEndOfParagraph(False)
+            else:
+                idx = int(args["after_index"])
+                paras = [p for _, p in _writer_paragraphs(doc)]
+                if idx < 0 or idx >= len(paras):
+                    raise RuntimeError("No body paragraph at index %d (document "
+                                       "has %d)." % (idx, len(paras)))
+                anchor_text = text
+                cursor = anchor_text.createTextCursorByRange(paras[idx].getEnd())
+            anchor_text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+            anchor_text.insertTextContent(cursor, table, False)
         else:
-            idx = int(args["after_index"])
-            paras = [p for _, p in _writer_paragraphs(doc)]
-            if idx < 0 or idx >= len(paras):
-                raise RuntimeError("No body paragraph at index %d (document "
-                                   "has %d)." % (idx, len(paras)))
-            anchor_text = text
-            cursor = anchor_text.createTextCursorByRange(paras[idx].getEnd())
-        anchor_text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
-        anchor_text.insertTextContent(cursor, table, False)
-    else:
-        text, cursor = _writer_end_cursor(doc)
-        text.insertTextContent(cursor, table, False)
+            text, cursor = _writer_end_cursor(doc)
+            text.insertTextContent(cursor, table, False)
 
-    filled = 0
-    if data:
-        for r, row in enumerate(data):
-            for c, value in enumerate(row):
-                cell = table.getCellByPosition(c, r)
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    cell.setValue(float(value))
+        filled = 0
+        if data:
+            # Fast path: single bulk setDataArray UNO call instead of rows*cols calls.
+            try:
+                if len(data) == rows and all(len(r) == cols for r in data):
+                    grid = tuple(tuple(_coerce_writer_cell(v) for v in row) for row in data)
+                    table.setDataArray(grid)
+                    filled = rows * cols
                 else:
-                    cell.setString("" if value is None else str(value))
-                filled += 1
-    return {"table": "%dx%d" % (rows, cols), "cells_filled": filled}
+                    # Pad partial/jagged grid to full table dimensions for a single UNO call
+                    grid = []
+                    for r in range(rows):
+                        src_row = data[r] if r < len(data) else ()
+                        grid.append(tuple(
+                            _coerce_writer_cell(src_row[c]) if c < len(src_row) else ""
+                            for c in range(cols)
+                        ))
+                        filled += len(src_row)
+                    table.setDataArray(tuple(grid))
+            except Exception:
+                # Fallback for unusual cells
+                filled = 0
+                for r, row in enumerate(data):
+                    for c, value in enumerate(row):
+                        cell = table.getCellByPosition(c, r)
+                        if isinstance(value, (int, float)) and not isinstance(value, bool):
+                            cell.setValue(float(value))
+                        else:
+                            cell.setString("" if value is None else str(value))
+                        filled += 1
+
+        applied = _apply_writer_table_formatting(table, args)
+
+    out = {"table": "%dx%d" % (rows, cols), "name": table.getName(),
+           "cells_filled": filled}
+    if applied:
+        out["applied"] = applied
+    return out
 
 
 def tool_writer_format_table(args):
@@ -79,51 +230,15 @@ def tool_writer_format_table(args):
             raise RuntimeError("Table index %d out of range (%d tables)."
                                % (idx, tables.getCount()))
         table = tables.getByIndex(idx)
-    applied = []
 
-    if "border_width_pt" in args or "border_color" in args:
-        table.setPropertyValue(
-            "TableBorder2",
-            _full_grid_border(float(args.get("border_width_pt", 0.5)),
-                              args.get("border_color", "#000000")))
-        applied.append("border")
-
-    h_bg = args.get("header_background") or args.get("header_bg")
-    h_fg = args.get("header_font_color") or args.get("header_fg")
-    header = bool(args.get("header_bold")) or h_bg is not None or h_fg is not None
-    if header:
-        ncols = len(table.getColumns())
-        for c in range(ncols):
-            cell = table.getCellByPosition(c, 0)
-            if h_bg is not None:
-                cell.BackColor = _hex_color(h_bg)
-                cell.BackTransparent = False
-            cur = cell.getText().createTextCursor()
-            cur.gotoEnd(True)
-            if args.get("header_bold"):
-                cur.CharWeight = 150.0
-            if h_fg is not None:
-                cur.CharColor = _hex_color(h_fg)
-        applied.append("header_row")
-
-    zebra_bg = args.get("zebra_bg") or args.get("even_row_bg")
-    odd_bg = args.get("odd_row_bg")
-    if zebra_bg or odd_bg:
-        nrows = len(table.getRows())
-        ncols = len(table.getColumns())
-        for r in range(1, nrows):
-            is_even = (r - 1) % 2 == 1
-            bg = zebra_bg if is_even else odd_bg
-            if bg:
-                for c in range(ncols):
-                    cell = table.getCellByPosition(c, r)
-                    cell.BackColor = _hex_color(bg)
-                    cell.BackTransparent = False
-        applied.append("zebra")
+    with _lock_controllers(doc):
+        applied = _apply_writer_table_formatting(table, args)
 
     if not applied:
-        raise RuntimeError("Give border_width_pt/border_color, zebra_bg/odd_row_bg, and/or "
-                           "header_bold/header_background/header_font_color.")
+        raise RuntimeError("Give border_width_pt/border_color, zebra_bg/odd_row_bg, "
+                           "header_bold/header_background/header_font_color, "
+                           "column_widths_pct, cell_padding_mm, font_name/font_size, "
+                           "or repeat_header_rows.")
     return {"table": table.getName(), "applied": applied}
 
 
@@ -142,13 +257,29 @@ def tool_writer_read_table(args):
         table = tables.getByIndex(int(args.get("index", 0)))
     rows = table.getRows().getCount()
     cols = table.getColumns().getCount()
-    grid = []
-    for r in range(rows):
-        row = []
-        for c in range(cols):
-            cell = table.getCellByName("%s%d" % (_col_letters(c), r + 1))
-            row.append(cell.getString() if cell is not None else None)
-        grid.append(row)
+    # Fast path: single getDataArray() call instead of rows*cols cell lookups.
+    try:
+        raw = table.getDataArray()
+        grid = []
+        for row in raw:
+            out_row = []
+            for v in row:
+                if v is None:
+                    out_row.append("")
+                elif isinstance(v, float) and v.is_integer():
+                    out_row.append(str(int(v)))
+                else:
+                    out_row.append(str(v))
+            grid.append(out_row)
+    except Exception:
+        # Merged/complex tables throw on getDataArray() -> fall back per-cell
+        grid = []
+        for r in range(rows):
+            row = []
+            for c in range(cols):
+                cell = table.getCellByName("%s%d" % (_col_letters(c), r + 1))
+                row.append(cell.getString() if cell is not None else None)
+            grid.append(row)
     return {"name": table.Name, "rows": rows, "columns": cols, "cells": grid}
 
 
@@ -384,13 +515,30 @@ def tool_writer_list_tables(_args):
 
 TOOL_DEFS = [
     {"name": "writer_insert_table",
-     "description": "Insert a table, optionally filled with data (rows of strings/numbers). By default appends at the document end; give 'search' to place it right after the first paragraph containing that text, or 'after_index' to place it after a 0-based body-paragraph index.",
+     "description": "Insert a table, optionally filled with data (rows of strings/numbers) and styled in one call (borders, header row, zebra banding, column_widths_pct, cell_padding_mm, font_name/font_size, repeat_header_rows). By default appends at the document end; give 'search' or 'after_index' to place it inline.",
      "inputSchema": _schema({"rows": _INT, "columns": _INT, "data": _GRID,
                              "search": dict(_STR, description="place the table after the paragraph containing this text"),
                              "after_index": dict(_INT, description="place the table after this 0-based body-paragraph index"),
-                             "match_case": _BOOL}, ["rows", "columns"])},
+                             "match_case": _BOOL,
+                             "border_width_pt": _NUM,
+                             "border_color": dict(_STR, description="'#RRGGBB'"),
+                             "header_bold": _BOOL,
+                             "header_background": dict(_STR, description="'#RRGGBB'"),
+                             "header_bg": dict(_STR, description="alias for header_background '#RRGGBB'"),
+                             "header_font_color": dict(_STR, description="'#RRGGBB'"),
+                             "header_fg": dict(_STR, description="alias for header_font_color '#RRGGBB'"),
+                             "zebra_bg": dict(_STR, description="alternating (even) body row background '#RRGGBB'"),
+                             "even_row_bg": dict(_STR, description="alias for zebra_bg '#RRGGBB'"),
+                             "odd_row_bg": dict(_STR, description="odd body row background '#RRGGBB'"),
+                             "column_widths_pct": {"type": "array", "items": _NUM,
+                                                   "description": "relative column widths summing to 100 (e.g. [15, 55, 30])"},
+                             "cell_padding_mm": dict(_NUM, description="uniform cell border padding in mm (e.g. 1.8)"),
+                             "font_name": _STR,
+                             "font_size": _NUM,
+                             "repeat_header_rows": dict(_INT, description="number of header rows repeated across page breaks")},
+                            ["rows", "columns"])},
     {"name": "writer_format_table",
-     "description": "Format a Writer table (by name or 0-based index): draw a full-grid border (width in pt + color) and/or style the header row (bold, background color, font color).",
+     "description": "Format a Writer table (by name or 0-based index): draw a full-grid border, style the header row, zebra rows, proportional column_widths_pct, cell_padding_mm, font_name/font_size, and repeat_header_rows.",
      "inputSchema": _schema({"name": dict(_STR, description="table name; or use index"),
                              "index": dict(_INT, description="0-based table index (default 0)"),
                              "border_width_pt": _NUM,
@@ -402,7 +550,13 @@ TOOL_DEFS = [
                              "header_fg": dict(_STR, description="alias for header_font_color '#RRGGBB'"),
                              "zebra_bg": dict(_STR, description="alternating (even) body row background '#RRGGBB'"),
                              "even_row_bg": dict(_STR, description="alias for zebra_bg '#RRGGBB'"),
-                             "odd_row_bg": dict(_STR, description="odd body row background '#RRGGBB'")})},
+                             "odd_row_bg": dict(_STR, description="odd body row background '#RRGGBB'"),
+                             "column_widths_pct": {"type": "array", "items": _NUM,
+                                                   "description": "relative column widths summing to 100"},
+                             "cell_padding_mm": dict(_NUM, description="uniform cell border padding in mm"),
+                             "font_name": _STR,
+                             "font_size": _NUM,
+                             "repeat_header_rows": dict(_INT, description="number of header rows repeated across page breaks")})},
     {"name": "writer_read_table",
      "description": "Read an existing Writer table back as a 2-D grid of cell strings. Give 'name' (from writer_list_objects / find) or a 0-based 'index' (default 0).",
      "inputSchema": _schema({"name": dict(_STR, description="table name (e.g. 'Table1')"),

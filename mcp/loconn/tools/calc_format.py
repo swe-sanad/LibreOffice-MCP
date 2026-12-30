@@ -577,53 +577,61 @@ def tool_calc_format_table(args):
     has_header = bool(args.get("header", True))
     applied = []
 
-    rng.setPropertyValue("TableBorder2", _full_grid_border(0.5, border_color, False))
-    applied.append("borders")
+    with _lock_controllers(doc):
+        rng.setPropertyValue("TableBorder2", _full_grid_border(0.5, border_color, False))
+        applied.append("borders")
 
-    if zebra_bg or odd_bg:
+        if zebra_bg or odd_bg:
+            body_start = addr.StartRow + (1 if has_header else 0)
+            for r in range(body_start, addr.EndRow + 1):
+                is_even = (r - body_start) % 2 == 1
+                bg = zebra_bg if is_even else odd_bg
+                if bg:
+                    row_rng = sheet.getCellRangeByPosition(
+                        addr.StartColumn, r, addr.EndColumn, r)
+                    row_rng.CellBackColor = _hex_color(bg)
+            applied.append("zebra")
+
+        if has_header:
+            header = sheet.getCellRangeByPosition(
+                addr.StartColumn, addr.StartRow, addr.EndColumn, addr.StartRow)
+            header.CharWeight = 150.0
+            header.CellBackColor = _hex_color(head_bg)
+            header.CharColor = _hex_color(head_fg)
+            applied.append("header")
+
         body_start = addr.StartRow + (1 if has_header else 0)
-        for r in range(body_start, addr.EndRow + 1):
-            is_even = (r - body_start) % 2 == 1
-            bg = zebra_bg if is_even else odd_bg
-            if bg:
-                row_rng = sheet.getCellRangeByPosition(
-                    addr.StartColumn, r, addr.EndColumn, r)
-                row_rng.CellBackColor = _hex_color(bg)
-        applied.append("zebra")
+        if number_format and body_start <= addr.EndRow:
+            body = sheet.getCellRangeByPosition(
+                addr.StartColumn, body_start, addr.EndColumn, addr.EndRow)
+            formats = doc.getNumberFormats()
+            locale = _uno_struct("com.sun.star.lang.Locale")
+            key = formats.queryKey(number_format, locale, False)
+            if key == -1:
+                key = formats.addNew(number_format, locale)
+            body.NumberFormat = key
+            applied.append("number_format")
 
-    if has_header:
-        header = sheet.getCellRangeByPosition(
-            addr.StartColumn, addr.StartRow, addr.EndColumn, addr.StartRow)
-        header.CharWeight = 150.0
-        header.CellBackColor = _hex_color(head_bg)
-        header.CharColor = _hex_color(head_fg)
-        applied.append("header")
+        widths_mm = args.get("column_widths_mm")
+        if widths_mm:
+            cols = rng.getColumns()
+            for i, w in enumerate(widths_mm[:cols.getCount()]):
+                cols.getByIndex(i).Width = _mm100(w)
+            applied.append("column_widths")
+        elif args.get("auto_fit", True):
+            cols = rng.getColumns()
+            for i in range(cols.getCount()):
+                cols.getByIndex(i).OptimalWidth = True
+            applied.append("auto_fit_columns")
 
-    body_start = addr.StartRow + (1 if has_header else 0)
-    if number_format and body_start <= addr.EndRow:
-        body = sheet.getCellRangeByPosition(
-            addr.StartColumn, body_start, addr.EndColumn, addr.EndRow)
-        formats = doc.getNumberFormats()
-        locale = _uno_struct("com.sun.star.lang.Locale")
-        key = formats.queryKey(number_format, locale, False)
-        if key == -1:
-            key = formats.addNew(number_format, locale)
-        body.NumberFormat = key
-        applied.append("number_format")
-
-    cols = rng.getColumns()
-    for i in range(cols.getCount()):
-        cols.getByIndex(i).OptimalWidth = True
-    applied.append("auto_fit_columns")
-
-    if has_header and args.get("freeze", True):
-        try:
-            ctrl = doc.getCurrentController()
-            ctrl.setActiveSheet(sheet)
-            ctrl.freezeAtPosition(0, addr.StartRow + 1)
-            applied.append("freeze")
-        except Exception:
-            pass  # headless / no view — formatting still landed
+        if has_header and args.get("freeze", True):
+            try:
+                ctrl = doc.getCurrentController()
+                ctrl.setActiveSheet(sheet)
+                ctrl.freezeAtPosition(0, addr.StartRow + 1)
+                applied.append("freeze")
+            except Exception:
+                pass  # headless / no view — formatting still landed
 
     # ponytail: no alternating row banding. Doing it per row is O(rows) UNO
     # calls; the cheap route is ONE conditional format keyed on MOD(ROW();2)
@@ -743,7 +751,10 @@ TOOL_DEFS = [
                              "odd_row_bg": dict(_STR, description="odd body row background '#RRGGBB'"),
                              "border_color": dict(_STR, description="grid border color '#RRGGBB' (default '#B0B0B0')"),
                              "header": dict(_BOOL, description="treat row 1 as a header (default true)"),
-                             "freeze": dict(_BOOL, description="freeze the header row (default true)")})},
+                             "freeze": dict(_BOOL, description="freeze the header row (default true)"),
+                             "auto_fit": dict(_BOOL, description="auto-fit column widths (default true; ignored when column_widths_mm is set)"),
+                             "column_widths_mm": {"type": "array", "items": _NUM,
+                                                  "description": "explicit column widths in mm (skips slow OptimalWidth measurement)"}})},
 ]
 
 register(globals(), TOOL_DEFS,

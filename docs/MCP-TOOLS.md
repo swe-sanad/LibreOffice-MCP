@@ -1,9 +1,9 @@
 # MCP tool reference
 
-All **222 tools** of the `libreoffice` MCP server (v0.12.3), generated from the
+All **226 tools** of the `libreoffice` MCP server (v0.13.0), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
-All **222** registered tools are advertised by default (`LO_TOOLS`). `dispatch` with `tool='list'` / `tool='describe'` provides a compact grouped catalog and side-effect-free schema lookup. A ✅ marks a tool in the default advertised tier.
+All **226** registered tools are advertised by default (`LO_TOOLS`). `dispatch` with `tool='list'` / `tool='describe'` provides a compact grouped catalog and side-effect-free schema lookup. A ✅ marks a tool in the default advertised tier.
 
 > **Agent Feedback Requirement:** Every live `tools/list` description appends the following directive (omitted from individual table rows below for readability):
 >
@@ -64,6 +64,7 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `calc_overview` | ✅ | Map the workbook cheaply before reading it: per sheet the used range, its row/column count, a few sample rows and whether row 1 looks like headers. Output stays small on a huge file — prefer this over read_spreadsheet to get your bearings. |
 | `calc_clean_data` | ✅ | Tidy a pasted or imported range: trim stray whitespace, turn numeric-looking text into real numbers, and drop fully empty rows. Formula cells are never rewritten. Defaults to the sheet's used range. NOTE: LibreOffice does not record bulk range writes for undo, so Ctrl+Z restores the deleted rows but not the trimmed values — say what will change before running it on data the user cannot re-import. |
 | `calc_import_csv` | ✅ | Import a CSV/TSV file INTO the open spreadsheet at a target cell — unlike open_document, which opens the file as its own separate document. Delimiter is auto-detected. Fields are written as text or numbers, never as formulas, so a field starting with '=' cannot execute. Leading-'+' strings (e.g. E.164 phones) are preserved as text automatically; pass text_columns to keep entire columns (e.g. leading-zero IDs/local phones) as text. |
+| `calc_write_table` | ✅ | Write a 2-D data table, optional footer_formulas ({'F31:F31': [['=SUM(F2:F30)']]}), table formatting preset/colors, explicit column_widths_mm (skipping slow OptimalWidth), and frozen header rows in ONE tool call inside lockControllers(). |
 
 ## Calc — format
 
@@ -123,7 +124,7 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `bind_document_event` | ✅ | Bind (or clear) a Basic/script macro to a document event such as OnSave, OnLoad, OnModifyChanged, OnPrint. Omit 'script' to clear the binding. |
 | `list_embedded_objects` | ✅ | List embedded images and OLE objects with name, type, and size (mm). Writer: graphics + embedded objects. Calc: DrawPage graphic/OLE shapes across all sheets. |
 | `insert_ole_object` | ✅ | Embed an OLE object. Give 'object' (math/calc/chart) or a raw 'clsid'. Writer: inserts at the end. Calc: adds to a sheet's DrawPage at the given size. |
-| `batch` | ✅ | Run several tool calls in one round-trip. 'operations' is a list of {tool, args}; returns each result/error in order. stop_on_error (default true) halts on the first failure. Cuts latency on long multi-step document builds. |
+| `batch` | ✅ | Run several tool calls in one round-trip inside a single lockControllers() and undo context. 'operations' is a list of {tool, args}; stop_on_error (default true) halts on the first failure; compact=true returns only {count, ok, last_result, errors} to keep context small. Preferred over sequential single-tool calls for multi-step document builds. |
 | `run_python_macro` | ✅ | Invoke a PYTHON macro via the script provider (complements run_macro's Basic). 'name' is a full vnd.sun.star.script: URI, or 'file.py$function' resolved at 'location' (user/share/document; default user). Returns the macro's return value. |
 | `list_macros` | ✅ | Discover macros: document Basic libraries -> modules, plus user Python script files. Best-effort (application Basic isn't always enumerable). |
 | `dispatch` | ✅ | Escape hatch to EVERY tool this server has, including the ones not advertised in the current tier: run any of them by name — {tool, args}. Omit 'tool' (or use 'list'/'help') for the full catalog; use tool='describe' with args={'tool': '<name>'} to inspect a tool's schema without executing it. Use this whenever the advertised set has no tool for the job — the catalog is the authoritative list of what is possible. |
@@ -156,6 +157,13 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `list_recent_documents` | ✅ | List the documents from LibreOffice's File > Recent Documents, newest first, with title and file path — so a user who says 'open the essay I was working on' can be offered the right file without knowing where it lives. |
 | `print_document` | ✅ | Send a document to a PHYSICAL printer — this consumes real paper. Only call it when the user has actually asked to print, and confirm the printer and page range first if there is any doubt. Targets a specific open doc by index/title/url, else the active one. |
 
+## Cross-application — pdf
+
+| Tool | | Description |
+|---|---|---|
+| `inspect_pdf` | ✅ | Inspect an exported PDF file on disk without taking a screenshot: returns exact page count, per-page dimensions in mm, embedded/unembedded fonts, metadata, /Lang, /ViewerPreferences /Direction, tagged/PDF-UA status, bookmarks, hyperlinks, and AcroForm fields. Pass 'assert' ({min_pages, max_pages, exact_pages, page_size, tagged, pdfua, lang, direction, required_fonts, forbidden_fonts, require_all_fonts_embedded, require_bookmarks}) for deterministic pass/fail checks. |
+| `render_pdf_pages` | ✅ | Render pages of an exported PDF to PNG/JPG/SVG image files (page-01.png, ...) for clean visual verification without desktop screenshots. Uses pdftoppm/mutool if installed, otherwise falls back to LibreOffice hidden Draw import. |
+
 ## Cross-application — properties
 
 | Tool | | Description |
@@ -182,6 +190,12 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `lo_recover` | ✅ | LibreOffice's crash recovery, driven over UNO instead of the startup dialog. action 'status' (default) reports whether it crashed, what is waiting to be recovered and the AutoSave setting; 'restore' reopens the pending documents; 'discard' permanently destroys that unsaved work and needs confirm=true; 'set_autosave' turns AutoSave on with 'minutes' (0 = off); 'clear_safe_mode' removes stale SafeMode profile markers when no Safe Mode dialog is open. |
 | `document_watch` | ✅ | Notice when a document changes underneath you — in particular when the USER edits it while Claude is thinking. action 'start' begins watching, 'check' reports how many changes happened and separates OUR edits from the user's, 'stop' ends it, 'list' shows what is watched. Start a watch before a long or multi-step operation, then check before overwriting anything. |
 | `checkpoint_document` | ✅ | Snapshot a document to a side file so a risky edit can be undone. THIS IS THE ONLY ROLLBACK for anything that writes a cell range — LibreOffice does not record bulk range writes for undo, so Ctrl+Z cannot bring those back. action 'create' (default) saves a copy and returns a checkpoint_id, 'list' shows saved checkpoints, 'restore' puts one back (closing and reopening the document; unsaved edits since the checkpoint are lost). |
+
+## Writer — compose
+
+| Tool | | Description |
+|---|---|---|
+| `writer_build_document` | ✅ | Build a multi-section Writer document (font defaults, page margins, headings, paragraphs, bullet/ordered lists, styled tables, and page breaks) in ONE tool call inside lockControllers(). Eliminates dozens of slow turn-by-turn MCP round-trips. |
 
 ## Writer — format
 
@@ -235,8 +249,8 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 
 | Tool | | Description |
 |---|---|---|
-| `writer_insert_table` | ✅ | Insert a table, optionally filled with data (rows of strings/numbers). By default appends at the document end; give 'search' to place it right after the first paragraph containing that text, or 'after_index' to place it after a 0-based body-paragraph index. |
-| `writer_format_table` | ✅ | Format a Writer table (by name or 0-based index): draw a full-grid border (width in pt + color) and/or style the header row (bold, background color, font color). |
+| `writer_insert_table` | ✅ | Insert a table, optionally filled with data (rows of strings/numbers) and styled in one call (borders, header row, zebra banding, column_widths_pct, cell_padding_mm, font_name/font_size, repeat_header_rows). By default appends at the document end; give 'search' or 'after_index' to place it inline. |
+| `writer_format_table` | ✅ | Format a Writer table (by name or 0-based index): draw a full-grid border, style the header row, zebra rows, proportional column_widths_pct, cell_padding_mm, font_name/font_size, and repeat_header_rows. |
 | `writer_read_table` | ✅ | Read an existing Writer table back as a 2-D grid of cell strings. Give 'name' (from writer_list_objects / find) or a 0-based 'index' (default 0). |
 | `writer_edit_table` | ✅ | Edit an existing Writer table (by 'name' or 0-based 'index'): insert/delete rows/columns (at_row/at_column), merge a cell range ('A1:B2'), and set a cell's background color and/or text ('cell' + 'background_color'/'text') — editing a cell after insert. |
 | `writer_sort_table` | ✅ | Sort a Writer table's data rows by one key column (0-based 'key_column'), ascending or 'descending'. 'has_header' (default true) keeps row 0 pinned. Numeric-aware. Target by 'name' or 0-based 'index'. |
