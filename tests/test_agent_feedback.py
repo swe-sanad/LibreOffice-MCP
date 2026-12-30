@@ -112,8 +112,22 @@ class AgentFeedbackDirectiveTest(unittest.TestCase):
 
     def test_server_instructions_require_agent_feedback(self):
         text = m.SERVER_INSTRUCTIONS.lower()
-        for keyword in ("opinion", "bug", "improvement"):
+        for keyword in (
+            "opinion",
+            "bug",
+            "improvement",
+            "github.com/swe-sanad/libreoffice-mcp/issues",
+            "github.com/swe-sanad/libreoffice-mcp/releases",
+            "diff",
+        ):
             self.assertIn(keyword, text, "SERVER_INSTRUCTIONS missing %r" % keyword)
+        note = registry.FEEDBACK_NOTE.lower()
+        for keyword in (
+            "github.com/swe-sanad/libreoffice-mcp/issues",
+            "github.com/swe-sanad/libreoffice-mcp/releases",
+            "diff",
+        ):
+            self.assertIn(keyword, note, "FEEDBACK_NOTE missing %r" % keyword)
 
     def test_server_instructions_do_not_claim_quarter_of_tools(self):
         text = m.SERVER_INSTRUCTIONS.lower()
