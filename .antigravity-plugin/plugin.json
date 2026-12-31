@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "libreoffice-connector",
   "displayName": "LibreOffice Connector",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "Drive LibreOffice Calc, Writer, Impress, and Draw with 226 local MCP tools for data, styling, charts, macros, PDF inspection/rendering, and screenshots. Auto-launches LibreOffice.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

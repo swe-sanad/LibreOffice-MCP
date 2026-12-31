@@ -3,6 +3,14 @@
 All notable changes to **LibreOffice-MCP** (the MCP server, plugins, and LibreOffice `.oxt` extension) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.13.2] — 2026-12-31
+
+### Fixed — Deep Writer table, page-break, and screenshot fixes
+
+- **Robust cell resolution & batch edits in `writer_edit_table` (and `writer_table_formula`):** Added `_resolve_table_cell()` with exact-name lookup, case-insensitive A1 normalization, `table.getCellNames()` lookup, and A1-to-positional `getCellByPosition(col, row)` fallback (preventing `AttributeError: 'NoneType' object has no attribute 'setString'` on RTL/split/merged Writer tables). Also sets `BackTransparent = False` on `background_color`, wraps mutations in `_lock_controllers(doc)`, validates `merge` cell cursors, and adds a batch `cells` map (`{'E2': 'val', 'E3': {'text': ..., 'background_color': ..., 'bold': ..., 'font_color': ...}}`) for single-call multi-cell updates.
+- **In-place page breaks in `writer_insert_page_break`:** Added `at_index` (0-based body-paragraph index), `search` (+ `match_case`), and `remove=true` parameters. Sets `BreakType = PAGE_BEFORE` directly on the target heading/paragraph without inserting an orphan blank paragraph (preserving append-at-end behavior when omitted).
+- **Smart LibreOffice window selection in `lo_screenshot`:** Extracted `_pick_screenshot_window()` to filter out tiny floating toolbar/popup windows (`<= 100px`, such as the `80×89` `Add-On 2` toolbar created by `.oxt` extensions above the main frame in Windows Z-order), preferring unowned top-level frames matching the active document title or `"LibreOffice"` and breaking ties by largest usable area.
+
 ## [0.13.1] — 2026-12-30
 
 ### Changed — Full documentation & manifest audit sync

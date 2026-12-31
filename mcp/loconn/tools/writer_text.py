@@ -171,11 +171,72 @@ def tool_writer_find_replace(args):
             "preserved_formatting": True}
 
 
-def tool_writer_insert_page_break(_args):
+def tool_writer_insert_page_break(args):
+    """Insert (or remove) a page break before an existing body paragraph
+    ('at_index' or 'search'), or append a page break at the document end when
+    neither is given. Setting BreakType=PAGE_BEFORE directly on an existing
+    heading/paragraph avoids leaving an orphan blank paragraph on the new page."""
+    args = args or {}
     doc = _require_writer()
+    remove = bool(args.get("remove", False))
+    brk = _uno_enum("com.sun.star.style.BreakType", "NONE" if remove else "PAGE_BEFORE")
+
+    if args.get("search"):
+        rng = _writer_find_first(doc, args["search"], bool(args.get("match_case", False)))
+        if rng is None:
+            raise RuntimeError("Search text %r not found." % args["search"])
+        body_text = doc.getText()
+        target_text = rng.getText()
+        if target_text != body_text:
+            raise RuntimeError(
+                "Search text %r matched inside a table cell or header/footer, "
+                "where a page break cannot be placed. Target a body paragraph "
+                "or pass 'at_index'." % args["search"]
+            )
+        cur = body_text.createTextCursorByRange(rng.getStart())
+        cur.gotoStartOfParagraph(False)
+        cur.BreakType = brk
+        # Identify the matching body paragraph index for caller confirmation
+        matched_idx = None
+        preview = ""
+        for idx, para in _writer_paragraphs(doc):
+            try:
+                if body_text.compareRegionStarts(cur, para.getStart()) == 0:
+                    matched_idx = idx
+                    preview = para.getString()[:80]
+                    break
+            except Exception:
+                continue
+        out = {"removed": "page_break"} if remove else {"inserted": "page_break"}
+        out["search"] = args["search"]
+        if matched_idx is not None:
+            out["at_index"] = matched_idx
+        if preview:
+            out["paragraph_preview"] = preview
+        return out
+
+    if args.get("at_index") is not None:
+        idx = int(args["at_index"])
+        paras = [p for _, p in _writer_paragraphs(doc)]
+        n = len(paras)
+        if idx < 0 or idx > n or (remove and idx >= n):
+            raise RuntimeError("at_index %d out of range (document has %d body paragraphs)."
+                               % (idx, n))
+        if idx < n:
+            target = paras[idx]
+            target.BreakType = brk
+            out = {"removed": "page_break"} if remove else {"inserted": "page_break"}
+            out["at_index"] = idx
+            out["paragraph_preview"] = target.getString()[:80]
+            return out
+        # idx == n (append at document end) falls through below
+
+    if remove:
+        raise RuntimeError("Pass 'at_index' or 'search' when remove=true.")
+
     _text, cursor = _append_paragraph(doc, style="Standard")
-    cursor.BreakType = _uno_enum("com.sun.star.style.BreakType", "PAGE_BEFORE")
-    return {"inserted": "page_break"}
+    cursor.BreakType = brk
+    return {"inserted": "page_break", "position": "document_end"}
 
 
 _ANNOTATION = "com.sun.star.text.TextField.Annotation"
@@ -815,8 +876,13 @@ TOOL_DEFS = [
                              "preserve_formatting": dict(_BOOL, description="default true")},
                             ["search"])},
     {"name": "writer_insert_page_break",
-     "description": "Insert a page break at the end of the Writer document.",
-     "inputSchema": _schema()},
+     "description": "Insert (or remove with remove=true) a page break before an existing body paragraph/heading via 'at_index' (0-based) or 'search' (substring), without adding an orphan blank paragraph. Omit both to append a page break at the document end.",
+     "inputSchema": _schema({
+         "at_index": dict(_INT, description="0-based body-paragraph index to break before (omit to append at document end)"),
+         "search": dict(_STR, description="insert page break before the first body paragraph containing this text"),
+         "match_case": _BOOL,
+         "remove": dict(_BOOL, description="clear BreakType (PAGE_BEFORE -> NONE) on the targeted paragraph"),
+     })},
     # --- writer comments & conditional sections ---
     {"name": "writer_add_comment",
      "description": "Add a comment/annotation. Anchors to the first match of 'search' if given, else to the current selection, else at the document end.",

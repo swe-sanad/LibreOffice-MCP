@@ -283,50 +283,233 @@ def tool_writer_read_table(args):
     return {"name": table.Name, "rows": rows, "columns": cols, "cells": grid}
 
 
+_CELL_A1_RE = re.compile(r"^([A-Za-z]+)(\d+)$")
+
+
+def _parse_cell_a1(cell_ref):
+    """Parse an A1 cell reference (e.g. 'E2', 'AA10') into 0-based (col, row),
+    or return None if not a simple A1 ref (e.g. split cell 'E2.1.1')."""
+    m = _CELL_A1_RE.match(str(cell_ref).strip())
+    if not m:
+        return None
+    col = 0
+    for ch in m.group(1).upper():
+        col = col * 26 + (ord(ch) - ord("A") + 1)
+    row = int(m.group(2)) - 1
+    if col < 1 or row < 0:
+        return None
+    return (col - 1, row)
+
+
+def _resolve_table_cell(table, cell_ref):
+    """Resolve a Writer table cell robustly across exact names, case-normalized
+    A1 names, table.getCellNames() lookup, and positional getCellByPosition(col,
+    row) fallback (handles RTL/re-indexed or split/merged tables where
+    getCellByName() returns None). Raises a clear RuntimeError if not found."""
+    raw = str(cell_ref or "").strip()
+    if not raw:
+        raise RuntimeError("Cell reference must be a non-empty string (e.g. 'A1').")
+
+    # 1) Exact match (preserves split-cell names like 'E2.1.1')
+    try:
+        cell = table.getCellByName(raw)
+        if cell is not None:
+            return cell
+    except Exception:
+        pass
+
+    # 2) Uppercase normalization (handles lowercase 'e2')
+    upper = raw.upper()
+    if upper != raw:
+        try:
+            cell = table.getCellByName(upper)
+            if cell is not None:
+                return cell
+        except Exception:
+            pass
+
+    # 3) Authoritative table.getCellNames() case-insensitive lookup
+    cell_names = ()
+    try:
+        cell_names = tuple(table.getCellNames())
+    except Exception:
+        cell_names = ()
+    for nm in cell_names:
+        if str(nm).upper() == upper:
+            try:
+                cell = table.getCellByName(nm)
+                if cell is not None:
+                    return cell
+            except Exception:
+                pass
+
+    # 4) Positional fallback via A1 -> getCellByPosition(col, row)
+    pos = _parse_cell_a1(raw)
+    if pos is not None:
+        col, row = pos
+        try:
+            cell = table.getCellByPosition(col, row)
+            if cell is not None:
+                return cell
+        except Exception:
+            pass
+
+    try:
+        nrows = table.getRows().getCount()
+        ncols = table.getColumns().getCount()
+        dims = "%dx%d" % (nrows, ncols)
+    except Exception:
+        dims = "unknown size"
+    sample = ", ".join(str(n) for n in cell_names[:20])
+    if len(cell_names) > 20:
+        sample += ", ... (%d total)" % len(cell_names)
+    raise RuntimeError(
+        "Cell %r not found in table %r (%s).%s"
+        % (cell_ref, getattr(table, "Name", "?"), dims,
+           (" Available cells: " + sample) if sample else "")
+    )
+
+
+def _apply_single_cell_edit(table, cell_ref, text=None, background_color=None,
+                            bold=None, font_color=None, font_name=None,
+                            font_size=None):
+    """Apply text and/or styling to one resolved Writer table cell."""
+    cell = _resolve_table_cell(table, cell_ref)
+    done = []
+    if text is not None:
+        cell.setString(str(text))
+        done.append("cell_text")
+    if background_color is not None:
+        cell.BackColor = _hex_color(background_color)
+        try:
+            cell.BackTransparent = False
+        except Exception:
+            pass
+        done.append("background")
+    if any(v is not None for v in (bold, font_color, font_name, font_size)):
+        cur = cell.getText().createTextCursor()
+        cur.gotoEnd(True)
+        if bold is not None:
+            w = 150.0 if bold else 100.0
+            cur.CharWeight = w
+            try:
+                cur.CharWeightComplex = w
+            except Exception:
+                pass
+        if font_color is not None:
+            cur.CharColor = _hex_color(font_color)
+        if font_name is not None:
+            fn = str(font_name)
+            for p in ("CharFontName", "CharFontNameComplex", "CharFontNameAsian"):
+                try:
+                    cur.setPropertyValue(p, fn)
+                except Exception:
+                    pass
+        if font_size is not None:
+            fs = float(font_size)
+            for p in ("CharHeight", "CharHeightComplex", "CharHeightAsian"):
+                try:
+                    cur.setPropertyValue(p, fs)
+                except Exception:
+                    pass
+        done.append("cell_style")
+    return done
+
+
 def tool_writer_edit_table(args):
     doc = _require_writer()
-    tables = doc.getTextTables()
-    name = args.get("name")
-    if name not in (None, ""):
-        if not tables.hasByName(name):
-            raise RuntimeError("No table named %r. Tables: %s"
-                               % (name, ", ".join(tables.getElementNames())))
-        table = tables.getByName(name)
-    else:
-        if tables.getCount() == 0:
-            raise RuntimeError("The document has no tables.")
-        table = tables.getByIndex(int(args.get("index", 0)))
+    table = _resolve_table(doc, args)
     actions = []
-    if args.get("insert_rows"):
-        table.getRows().insertByIndex(int(args.get("at_row", 0)),
-                                      int(args["insert_rows"]))
-        actions.append("insert_rows")
-    if args.get("delete_rows"):
-        table.getRows().removeByIndex(int(args.get("at_row", 0)),
-                                      int(args["delete_rows"]))
-        actions.append("delete_rows")
-    if args.get("insert_columns"):
-        table.getColumns().insertByIndex(int(args.get("at_column", 0)),
-                                         int(args["insert_columns"]))
-        actions.append("insert_columns")
-    if args.get("delete_columns"):
-        table.getColumns().removeByIndex(int(args.get("at_column", 0)),
-                                         int(args["delete_columns"]))
-        actions.append("delete_columns")
-    if args.get("merge"):
-        start, _, end = str(args["merge"]).partition(":")
-        cur = table.createCursorByCellName(start)
-        cur.gotoCellByName(end or start, True)
-        cur.mergeRange()
-        actions.append("merge")
-    if args.get("cell") and args.get("background_color") is not None:
-        table.getCellByName(args["cell"]).BackColor = _hex_color(
-            args["background_color"])
-        actions.append("background")
-    if args.get("cell") and args.get("text") is not None:
-        table.getCellByName(args["cell"]).setString(str(args["text"]))
-        actions.append("cell_text")
-    return {"table": table.Name, "actions": actions}
+    cells_updated = 0
+
+    with _lock_controllers(doc):
+        if args.get("insert_rows"):
+            table.getRows().insertByIndex(int(args.get("at_row", 0)),
+                                          int(args["insert_rows"]))
+            actions.append("insert_rows")
+        if args.get("delete_rows"):
+            table.getRows().removeByIndex(int(args.get("at_row", 0)),
+                                          int(args["delete_rows"]))
+            actions.append("delete_rows")
+        if args.get("insert_columns"):
+            table.getColumns().insertByIndex(int(args.get("at_column", 0)),
+                                             int(args["insert_columns"]))
+            actions.append("insert_columns")
+        if args.get("delete_columns"):
+            table.getColumns().removeByIndex(int(args.get("at_column", 0)),
+                                             int(args["delete_columns"]))
+            actions.append("delete_columns")
+        if args.get("merge"):
+            start, _, end = str(args["merge"]).partition(":")
+            start_s = start.strip().upper()
+            end_s = (end.strip().upper() if end.strip() else start_s)
+            cur = table.createCursorByCellName(start_s)
+            if cur is None:
+                raise RuntimeError("Merge start cell %r not found in table %r."
+                                   % (start_s, table.Name))
+            if not cur.gotoCellByName(end_s, True):
+                raise RuntimeError("Merge end cell %r not found in table %r."
+                                   % (end_s, table.Name))
+            cur.mergeRange()
+            actions.append("merge")
+
+        # Single-cell edit
+        if args.get("cell"):
+            done = _apply_single_cell_edit(
+                table,
+                args["cell"],
+                text=args.get("text"),
+                background_color=args.get("background_color"),
+                bold=args.get("bold"),
+                font_color=args.get("font_color"),
+                font_name=args.get("font_name"),
+                font_size=args.get("font_size"),
+            )
+            for d in done:
+                if d not in actions:
+                    actions.append(d)
+            if done:
+                cells_updated += 1
+
+        # Batch multi-cell edits: dict {'E2': 'val', 'E3': {'text': ..., 'background_color': ...}}
+        # or list [{'cell': 'E2', 'text': ..., 'background_color': ...}]
+        batch_cells = args.get("cells")
+        if batch_cells:
+            entries = []
+            if isinstance(batch_cells, dict):
+                for cname, spec in batch_cells.items():
+                    if isinstance(spec, dict):
+                        entries.append((cname, spec))
+                    else:
+                        entries.append((cname, {"text": "" if spec is None else str(spec)}))
+            elif isinstance(batch_cells, list):
+                for item in batch_cells:
+                    if not isinstance(item, dict) or not item.get("cell"):
+                        raise RuntimeError("Each entry in 'cells' list must be an object with a 'cell' key.")
+                    entries.append((item["cell"], item))
+            else:
+                raise RuntimeError("'cells' must be an object mapping cell names or a list of {cell, ...} objects.")
+            for cname, spec in entries:
+                done = _apply_single_cell_edit(
+                    table,
+                    cname,
+                    text=spec.get("text"),
+                    background_color=spec.get("background_color"),
+                    bold=spec.get("bold"),
+                    font_color=spec.get("font_color"),
+                    font_name=spec.get("font_name"),
+                    font_size=spec.get("font_size"),
+                )
+                for d in done:
+                    if d not in actions:
+                        actions.append(d)
+                if done:
+                    cells_updated += 1
+
+    out = {"table": table.Name, "actions": actions}
+    if cells_updated:
+        out["cells_updated"] = cells_updated
+    return out
 
 
 def _resolve_table(doc, args):
@@ -452,9 +635,7 @@ def tool_writer_table_formula(args):
     table = _resolve_table(doc, args)
     cellname = args["cell"]
     formula = str(args["formula"]).lstrip("=")
-    cell = table.getCellByName(cellname)
-    if cell is None:
-        raise RuntimeError("No cell %r in table %r." % (cellname, table.Name))
+    cell = _resolve_table_cell(table, cellname)
     cell.setFormula(formula)
     return {"table": table.Name, "cell": cellname,
             "formula": cell.getFormula(), "value": cell.getValue(),
@@ -562,14 +743,20 @@ TOOL_DEFS = [
      "inputSchema": _schema({"name": dict(_STR, description="table name (e.g. 'Table1')"),
                              "index": dict(_INT, description="0-based table index if no name")})},
     {"name": "writer_edit_table",
-     "description": "Edit an existing Writer table (by 'name' or 0-based 'index'): insert/delete rows/columns (at_row/at_column), merge a cell range ('A1:B2'), and set a cell's background color and/or text ('cell' + 'background_color'/'text') — editing a cell after insert.",
+     "description": "Edit an existing Writer table (by 'name' or 0-based 'index'): insert/delete rows/columns (at_row/at_column), merge a cell range ('A1:B2'), set a single cell's text/background/font ('cell' + 'text'/'background_color'/'bold'/'font_color'/'font_name'/'font_size'), or batch-update multiple cells in one call via 'cells' ({'E2': 'val', ...} or [{cell, text, background_color, ...}]). Safely resolves RTL, case-insensitive, and split/merged cells.",
      "inputSchema": _schema({"name": _STR, "index": _INT,
                              "insert_rows": _INT, "delete_rows": _INT, "at_row": _INT,
                              "insert_columns": _INT, "delete_columns": _INT, "at_column": _INT,
                              "merge": dict(_STR, description="cell range to merge, e.g. 'A1:B2'"),
-                             "cell": dict(_STR, description="cell for background/text, e.g. 'A1'"),
+                             "cell": dict(_STR, description="single cell to edit, e.g. 'E2'"),
                              "background_color": _STR,
-                             "text": dict(_STR, description="replace the 'cell' text")})},
+                             "text": dict(_STR, description="replace the 'cell' text"),
+                             "bold": _BOOL,
+                             "font_color": dict(_STR, description="'#RRGGBB'"),
+                             "font_name": _STR,
+                             "font_size": _NUM,
+                             "cells": {"type": "object",
+                                       "description": "batch cell edits: map {'E2': 'val', 'E3': {'text': 'x', 'background_color': '#F8FAFC', 'bold': true, 'font_color': '#000000'}}"}})},
     # --- menu coverage: Table / Format / Style / Form / Tools ---
     {"name": "writer_sort_table",
      "description": "Sort a Writer table's data rows by one key column (0-based 'key_column'), ascending or 'descending'. 'has_header' (default true) keeps row 0 pinned. Numeric-aware. Target by 'name' or 0-based 'index'.",

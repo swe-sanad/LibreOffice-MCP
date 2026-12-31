@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "libreoffice-connector",
   "display_name": "LibreOffice Connector",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "Drive LibreOffice from Claude: read/write Calc, Writer, Impress & Draw docs, tables, styles, charts, macros, PDF inspection/rendering, and window screenshots — 226 tools. Auto-launches LibreOffice.",
   "long_description": "Connects Claude to a running (or auto-launched) LibreOffice via the UNO API. 226 tools: document lifecycle, Calc data/formulas/formatting/charts/pivots/validation/one-shot tables, Writer in-place editing/styles/tables/one-shot document composition, an Impress presentation family, a Draw vector-drawing family, zero-dependency PDF post-processing/inspection/page rendering, embedded Basic/Python macros, saved-file XML inspection, real window screenshots, and a raw UNO escape hatch. All 226 registered tools are advertised directly by default, and 'dispatch' also provides a grouped catalog and side-effect-free schema lookup. Edits are grouped so one Ctrl+Z in LibreOffice reverts a whole action instead of one cell at a time (bulk range writes are a LibreOffice exception — it does not record those for undo at all; use checkpoint_document first). A Node.js launcher (index.js) hands stdio to the server process, which runs under LibreOffice's own bundled Python — the only interpreter that ships the required 'uno' module. Requires a local LibreOffice installation; no other dependencies, no telemetry.",
   "author": {

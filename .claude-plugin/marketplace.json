@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Marketplace for the LibreOffice Connector plugin (226 MCP tools + workflow skills)",
-    "version": "0.13.1"
+    "version": "0.13.2"
   },
   "plugins": [
     {

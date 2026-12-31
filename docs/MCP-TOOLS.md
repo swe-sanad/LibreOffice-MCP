@@ -1,6 +1,6 @@
 # MCP tool reference
 
-All **226 tools** of the `libreoffice` MCP server (v0.13.1), generated from the
+All **226 tools** of the `libreoffice` MCP server (v0.13.2), generated from the
 live registry by `scripts/gen_mcp_tools_doc.py`. Do not edit by hand.
 
 All **226** registered tools are advertised by default (`LO_TOOLS`). `dispatch` with `tool='list'` / `tool='describe'` provides a compact grouped catalog and side-effect-free schema lookup. A ✅ marks a tool in the default advertised tier.
@@ -252,7 +252,7 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `writer_insert_table` | ✅ | Insert a table, optionally filled with data (rows of strings/numbers) and styled in one call (borders, header row, zebra banding, column_widths_pct, cell_padding_mm, font_name/font_size, repeat_header_rows). By default appends at the document end; give 'search' or 'after_index' to place it inline. |
 | `writer_format_table` | ✅ | Format a Writer table (by name or 0-based index): draw a full-grid border, style the header row, zebra rows, proportional column_widths_pct, cell_padding_mm, font_name/font_size, and repeat_header_rows. |
 | `writer_read_table` | ✅ | Read an existing Writer table back as a 2-D grid of cell strings. Give 'name' (from writer_list_objects / find) or a 0-based 'index' (default 0). |
-| `writer_edit_table` | ✅ | Edit an existing Writer table (by 'name' or 0-based 'index'): insert/delete rows/columns (at_row/at_column), merge a cell range ('A1:B2'), and set a cell's background color and/or text ('cell' + 'background_color'/'text') — editing a cell after insert. |
+| `writer_edit_table` | ✅ | Edit an existing Writer table (by 'name' or 0-based 'index'): insert/delete rows/columns (at_row/at_column), merge a cell range ('A1:B2'), set a single cell's text/background/font ('cell' + 'text'/'background_color'/'bold'/'font_color'/'font_name'/'font_size'), or batch-update multiple cells in one call via 'cells' ({'E2': 'val', ...} or [{cell, text, background_color, ...}]). Safely resolves RTL, case-insensitive, and split/merged cells. |
 | `writer_sort_table` | ✅ | Sort a Writer table's data rows by one key column (0-based 'key_column'), ascending or 'descending'. 'has_header' (default true) keeps row 0 pinned. Numeric-aware. Target by 'name' or 0-based 'index'. |
 | `writer_convert_table` | ✅ | Convert between a table and text. direction 'to_text': turn a table (by 'name' or 0-based 'index') into rows of paragraphs, cells joined by 'separator' (default tab). direction 'to_table': turn body paragraphs [start, start+count) into a table, splitting each on 'separator' (default tab) into columns. |
 | `writer_table_formula` | ✅ | Set a formula in a Writer table cell and return the computed value. Writer cell-reference syntax, e.g. '=<A1>+<A2>', '=<A1>*2', 'sum <A1:A5>'. Target the table by 'name' or 0-based 'index'. |
@@ -269,7 +269,7 @@ One section per source module — the document mirrors `mcp/loconn/tools/`.
 | `writer_append_text` | ✅ | Append text at the end of the Writer document ('\n' becomes a paragraph break). new_paragraph=false continues the last paragraph. at_index inserts BEFORE that body paragraph instead (0-based, the writer_get_paragraphs space). markup=true turns **bold**, *italic* and [text](url) into runs. |
 | `writer_insert_paragraphs` | ✅ | Insert a BLOCK of paragraphs in one call, each with its own style/list/spacing — before body paragraph 'at_index' (default: append). paragraphs: [{text, style?, list?: 'bullet'\|'number'\|<numbering style name>, level?, space_above_mm?, space_below_mm?, markup?}]. Inline markup (**bold**, *italic*, [text](url)) is ON by default here. Returns next_index so the next block can follow this one. |
 | `writer_find_replace` | ✅ | Find & replace text across the Writer document. Keeps the formatting of what it replaced: a match spanning several formatting runs (part bold, part not) would otherwise come back chopped along the OLD run boundaries — the replacement now takes the formatting of the match's first character. Set preserve_formatting=false for LibreOffice's raw behaviour. With regex=true, 'search' is an ICU regular expression and $1..$n backreferences work in 'replace'. |
-| `writer_insert_page_break` | ✅ | Insert a page break at the end of the Writer document. |
+| `writer_insert_page_break` | ✅ | Insert (or remove with remove=true) a page break before an existing body paragraph/heading via 'at_index' (0-based) or 'search' (substring), without adding an orphan blank paragraph. Omit both to append a page break at the document end. |
 | `writer_add_comment` | ✅ | Add a comment/annotation. Anchors to the first match of 'search' if given, else to the current selection, else at the document end. |
 | `writer_get_comments` | ✅ | List the document's comments: [{author, text, anchor, resolved}]. |
 | `writer_word_count` | ✅ | Document statistics for the active Writer doc: word, paragraph, character counts and page count. |

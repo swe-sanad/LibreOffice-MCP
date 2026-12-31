@@ -10,6 +10,54 @@ from ..registry import register, TOOL_DEFS as _ALL_TOOL_DEFS
 
 
 
+def _pick_screenshot_window(candidates, want_title="", active_doc_title=""):
+    """Choose the best LibreOffice window from enumerated candidates.
+
+    Each candidate is a dict:
+        {hwnd, title, width, height, iconic, owned}
+
+    Filters out tiny floating toolbar/popup windows (such as LibreOffice's
+    'Add-On 2' 80x89 extension toolbar that sits above the main frame in
+    Windows Z-order), prefers unowned top-level frames matching the active
+    document or 'LibreOffice', and breaks ties by largest usable area.
+    """
+    want = str(want_title or "").strip().lower()
+    matched = [c for c in candidates if not want or want in c["title"].lower()]
+    if not matched:
+        raise RuntimeError(
+            "No visible LibreOffice window%s found. "
+            "Is LibreOffice running with a GUI (not --headless)?"
+            % ((" with title containing %r" % want_title) if want_title else "")
+        )
+
+    usable = [c for c in matched if c.get("iconic") or (c["width"] > 100 and c["height"] > 100)]
+    if not usable:
+        skipped = ", ".join("%r (%dx%d)" % (c["title"], c["width"], c["height"])
+                            for c in matched[:6])
+        raise RuntimeError(
+            "No LibreOffice window with usable area (>100x100) found; skipped: %s. "
+            "Restore or resize the main LibreOffice window, or pass 'window_title'."
+            % skipped
+        )
+
+    active_low = str(active_doc_title or "").strip().lower()
+
+    def _score(c):
+        tlow = c["title"].lower()
+        is_addon = tlow.startswith("add-on")
+        area = max(0, c["width"]) * max(0, c["height"])
+        return (
+            0 if c.get("owned") else 1,                                  # unowned top-level frame first
+            0 if is_addon else 1,                                        # never prefer extension toolbars
+            1 if (active_low and active_low in tlow) else 0,             # active document window
+            1 if "libreoffice" in tlow else 0,                           # standard LO main window title
+            0 if c.get("iconic") else 1,                                 # visible over minimized
+            area,                                                        # largest frame wins ties
+        )
+
+    return max(usable, key=_score)
+
+
 def tool_lo_screenshot(args):
     """Capture the LibreOffice WINDOW itself via PrintWindow — the only
     reliable way to see what the GUI actually renders (PDF export can lie:
@@ -53,8 +101,7 @@ def tool_lo_screenshot(args):
         finally:
             kernel32.CloseHandle(h)
 
-    want = str(args.get("window_title") or "").lower()
-    hits = []
+    candidates = []
 
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
     def _enum(hwnd, _lp):
@@ -64,21 +111,41 @@ def tool_lo_screenshot(args):
                 buf = ctypes.create_unicode_buffer(n + 1)
                 user32.GetWindowTextW(hwnd, buf, n + 1)
                 title = buf.value
-                if want and want not in title.lower():
-                    return True
                 # only real LibreOffice windows — a browser tab titled
                 # "LibreOffice - Google Chrome" must never match
                 if _proc_name(hwnd) in ("soffice.bin", "soffice.exe"):
-                    hits.append((hwnd, title))
+                    rect = wt.RECT()
+                    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                    w = rect.right - rect.left
+                    h = rect.bottom - rect.top
+                    iconic = bool(user32.IsIconic(hwnd))
+                    owned = bool(user32.GetWindow(hwnd, 4))  # GW_OWNER = 4
+                    candidates.append({
+                        "hwnd": hwnd,
+                        "title": title,
+                        "width": w,
+                        "height": h,
+                        "iconic": iconic,
+                        "owned": owned,
+                    })
         return True
 
     user32.EnumWindows(_enum, 0)
-    if not hits:
-        raise RuntimeError("No visible LibreOffice window%s found. "
-                           "Is LibreOffice running with a GUI (not --headless)?"
-                           % ((" with title containing %r" % args["window_title"])
-                              if args.get("window_title") else ""))
-    hwnd, title = hits[0]
+
+    # Best-effort active document title if UNO is already connected (never blocks)
+    active_doc_title = ""
+    if _state.get("desktop") is not None:
+        try:
+            active_doc_title = str(_current_doc().getTitle() or "")
+        except Exception:
+            pass
+
+    chosen = _pick_screenshot_window(
+        candidates,
+        want_title=args.get("window_title") or "",
+        active_doc_title=active_doc_title,
+    )
+    hwnd, title = chosen["hwnd"], chosen["title"]
 
     if user32.IsIconic(hwnd):                      # minimized -> restore first
         import time as _time
