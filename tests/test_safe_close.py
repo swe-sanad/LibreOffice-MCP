@@ -344,14 +344,17 @@ class SafeModeDetectionTest(unittest.TestCase):
 
     def test_lo_recover_clear_safe_mode_removes_marker_and_refuses_if_dialog_open(self):
         with tempfile.TemporaryDirectory() as tmp:
-            user_dir = pathlib.Path(tmp) / "LibreOffice" / "4" / "user"
-            user_dir.mkdir(parents=True)
+            user_dir = pathlib.Path(tmp) / "user"
+            cfg_dir = user_dir / "config"
+            cfg_dir.mkdir(parents=True)
             marker = user_dir / "SafeMode"
             marker.write_text("", encoding="utf-8")
 
-            fake_state = {"transport": "pipe", "smgr": None, "ctx": None, "desktop": object()}
+            ps = types.SimpleNamespace(UserConfig=str(cfg_dir))
+            smgr = _FakeSmgr(path_settings=ps)
+            fake_state = {"transport": "pipe", "smgr": smgr, "ctx": object(), "desktop": object()}
             with mock.patch.dict(shared_recovery._state, fake_state, clear=False), \
-                 mock.patch.dict(os.environ, {"APPDATA": tmp}, clear=False):
+                 mock.patch.dict(os.environ, {"APPDATA": str(pathlib.Path(tmp) / "no_appdata")}, clear=False):
                 with mock.patch.object(shared_recovery, "_find_safe_mode_window", return_value=True):
                     with self.assertRaises(RuntimeError) as ctx:
                         shared_recovery.tool_lo_recover({"action": "clear_safe_mode"})
